@@ -1301,6 +1301,35 @@
             </div>
             <div id="reports-ui"></div>
           </div>
+          <div class="mt-3 pt-3 border-top">
+            <div class="small fw-bold text-muted mb-2">
+              Отчёт «первый вход / последний выход» за любые даты (как в iVMS), Excel
+            </div>
+            <div class="row g-2 align-items-end">
+              <div class="col-6 col-md-2">
+                <label class="form-label small mb-1">С</label>
+                <input type="date" id="rr-from" class="form-control" />
+              </div>
+              <div class="col-6 col-md-2">
+                <label class="form-label small mb-1">По</label>
+                <input type="date" id="rr-to" class="form-control" />
+              </div>
+              <div class="col-12 col-md-5">
+                <label class="form-label small mb-1">Кого включить</label>
+                <select id="rr-scope" class="form-select"></select>
+              </div>
+              <div class="col-12 col-md-3 d-grid">
+                <button class="btn btn-success fw-bold" onclick="downloadRangeReport()">📥 Скачать отчёт</button>
+              </div>
+            </div>
+            <div class="d-flex flex-wrap gap-1 mt-2">
+              <button class="btn btn-sm btn-light" onclick="rrPreset('today')">Сегодня</button>
+              <button class="btn btn-sm btn-light" onclick="rrPreset('week')">Эта неделя</button>
+              <button class="btn btn-sm btn-light" onclick="rrPreset('prevweek')">Прошлая неделя</button>
+              <button class="btn btn-sm btn-light" onclick="rrPreset('month')">Этот месяц</button>
+              <button class="btn btn-sm btn-light" onclick="rrPreset('prevmonth')">Прошлый месяц</button>
+            </div>
+          </div>
           <div class="small text-muted mt-2">
             В журнале нажмите на «Н», чтобы указать причину отсутствия: Б — болезнь, С — семейные, Л — по направлению лицея, Д — другая, ? — ждёт подтверждения
           </div>
@@ -2050,7 +2079,7 @@
         if (label)
           document.getElementById("mobile-section-label").textContent = label;
         if (id === "groups-man") loadGroupsMan();
-        if (id === "journal" || id === "food") loadGroupsList();
+        if (id === "journal" || id === "food") { loadGroupsList(); loadRangeScopes(); }
         if (id === "import") loadProfessions();
         if (id === "group-settings") loadGroupSettings();
         if (id === "curators") loadCuratorsSection();
@@ -2500,6 +2529,47 @@
         toast(`Сохранено: ${d.after}`);
         loadJournal();
       }
+      /* ── Отчёт за выбранные даты (первый вход / последний выход) ── */
+      function rrKey(d) {
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      }
+      function rrPreset(kind) {
+        const t = new Date();
+        let a = new Date(t), b = new Date(t);
+        const mon = (d) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+        if (kind === "week") { a = mon(t); }
+        else if (kind === "prevweek") { a = mon(t); a.setDate(a.getDate() - 7); b = new Date(a); b.setDate(b.getDate() + 6); }
+        else if (kind === "month") { a = new Date(t.getFullYear(), t.getMonth(), 1); }
+        else if (kind === "prevmonth") { a = new Date(t.getFullYear(), t.getMonth() - 1, 1); b = new Date(t.getFullYear(), t.getMonth(), 0); }
+        document.getElementById("rr-from").value = rrKey(a);
+        document.getElementById("rr-to").value = rrKey(b);
+      }
+      async function loadRangeScopes() {
+        const sel = document.getElementById("rr-scope");
+        if (!sel || sel.dataset.loaded) return;
+        try {
+          const d = await (await fetch("/api/admin/range-report/scopes")).json();
+          const esc2 = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+          let h = "";
+          if (d.all) h += `<option value="all">Все группы лицея</option>`;
+          if (d.courses?.length) h += `<optgroup label="Курс">${d.courses.map((c) => `<option value="course:${esc2(c)}">${esc2(c)}</option>`).join("")}</optgroup>`;
+          h += `<optgroup label="Группа">${d.groups.map((g) => `<option value="group:${g.id}">${esc2(g.name)}</option>`).join("")}</optgroup>`;
+          sel.innerHTML = h;
+          sel.dataset.loaded = "1";
+        } catch {}
+        if (!document.getElementById("rr-from").value) rrPreset("week");
+      }
+      function downloadRangeReport() {
+        const from = document.getElementById("rr-from").value,
+          to = document.getElementById("rr-to").value,
+          scope = document.getElementById("rr-scope").value;
+        if (!from || !to) return toast("Выберите даты", "error");
+        if (to < from) return toast("Дата «По» раньше «С»", "error");
+        if (!scope) return toast("Выберите, кого включить", "error");
+        window.open(`/api/admin/range-report?from=${from}&to=${to}&scope=${encodeURIComponent(scope)}`, "_blank");
+      }
+      document.addEventListener("DOMContentLoaded", () => setTimeout(loadRangeScopes, 800));
+
       async function loadJournal() {
         const gid = document.getElementById("j-group-select").value,
           month = document.getElementById("j-month").value;
