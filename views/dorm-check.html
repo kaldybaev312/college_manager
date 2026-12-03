@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Проверка общежития | ПЛ №3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700;800&display=swap">
+<link rel="icon" type="image/png" href="/icons/favicon-32.png">
+<meta name="theme-color" content="#13285c">
+<style>
+:root{color-scheme:light;--page:#f1f5fb;--surface:#fff;--surface-2:#f6f8fc;--line:#e2e8f2;--text:#0f172a;--text-2:#475569;--muted:#94a3b8;--accent:#2a78d6;
+  --good:#0f8a3c;--good-bg:#e3f5e9;--bad:#c62f2f;--bad-bg:#fbe5e5;--warn:#a86a00;--warn-bg:#fdf3dc;--info:#4338ca;--info-bg:#e0e7ff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0f1115;--surface:#1a1b1e;--surface-2:#222327;--line:#30323a;--text:#f0efec;--text-2:#c3c2b7;--muted:#8a897f;--accent:#3987e5;
+  --good:#4ad07a;--good-bg:#16301f;--bad:#ff7a7a;--bad-bg:#3b1a1a;--warn:#f0b445;--warn-bg:#33290f;--info:#a5b4fc;--info-bg:#22264a}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--page);color:var(--text);font:15px/1.4 'Golos Text',system-ui,-apple-system,'Segoe UI',sans-serif;padding-bottom:96px}
+header{background:linear-gradient(135deg,#13285c,#2a4fb3);color:#fff;padding:14px 16px 12px}
+header h1{margin:0;font-size:19px;font-weight:800}
+header p{margin:3px 0 0;color:#c9d6ff;font-size:13px}
+.wrap{max-width:640px;margin:0 auto;padding:0 12px}
+.floors{display:flex;gap:6px;margin:12px 0;overflow-x:auto}
+.floors button{flex:none;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:12px;padding:9px 16px;font:700 15px 'Golos Text',sans-serif}
+.floors button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.banner{border-radius:12px;padding:10px 12px;margin:10px 0;font-size:14px}
+.banner.ok{background:var(--good-bg);color:var(--good)}
+.banner.err{background:var(--bad-bg);color:var(--bad)}
+.room{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:10px 12px;margin-bottom:10px}
+.rh{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.rh b{font-size:20px;font-weight:800}
+.all{border:1px solid var(--line);background:var(--surface-2);color:var(--good);border-radius:10px;padding:6px 10px;font:700 13px 'Golos Text',sans-serif}
+.p{padding:7px 0;border-top:1px solid var(--line)}
+.p:first-of-type{border-top:0}
+.pr{display:flex;gap:8px;align-items:center}
+.nm{font-weight:600;flex:1;min-width:0;line-height:1.2}
+.nm small{display:block;color:var(--muted);font-weight:400;font-size:12px}
+.seg{display:flex;gap:4px;flex:none}
+.seg button{width:44px;height:44px;border:1px solid var(--line);background:var(--surface);border-radius:10px;font-size:19px;padding:0;filter:grayscale(1);opacity:.45}
+.seg button.on{filter:none;opacity:1}
+.seg button.on.here{background:var(--good-bg);border-color:var(--good);color:var(--good)}
+.seg button.on.absent{background:var(--bad-bg);border-color:var(--bad);color:var(--bad)}
+.seg button.on.leave{background:var(--warn-bg);border-color:var(--warn);color:var(--warn)}
+.seg button.on.sick{background:var(--info-bg);border-color:var(--info);color:var(--info)}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--text-2);margin:4px 0 10px}
+.p input{width:100%;margin-top:6px;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:10px;padding:8px 10px;font:inherit}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+.bar .wrap{display:flex;gap:10px;align-items:center}
+.bar .cnt{flex:1;font-size:13px;color:var(--text-2)}
+.bar .cnt b{color:var(--text);font-size:16px}
+.save{border:0;background:var(--accent);color:#fff;border-radius:12px;padding:12px 18px;font:800 15px 'Golos Text',sans-serif}
+.save:disabled{opacity:.5}
+.empty{color:var(--text-2);text-align:center;padding:30px 10px}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>🛏 Проверка после отбоя</h1><p id="sub">Загрузка…</p></div></header>
+<div class="wrap">
+  <div class="floors" id="floors"></div>
+  <div class="legend">✅ на месте · ❌ нет · 🏠 отпущен · 🤒 болеет</div>
+  <div id="msg"></div>
+  <div id="rooms"></div>
+</div>
+<div class="bar"><div class="wrap"><div class="cnt" id="cnt"></div><button class="save" id="save">Сохранить</button></div></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const T = new URLSearchParams(location.search).get("t") || "";
+const url = (p) => p + (T ? `?t=${encodeURIComponent(T)}` : "");
+const ORDER = ["here", "absent", "leave", "sick"];
+const SHORT = { here: "На месте", absent: "Нет", leave: "Отпущен", sick: "Болеет" };
+let D = null, floor = null;
+const marks = new Map(); // studentId -> {status, note}
+const draftKey = () => `dorm-draft-${D.date}-${floor}`;
+
+function msg(t, kind) { $("msg").innerHTML = t ? `<div class="banner ${kind || ""}">${t}</div>` : ""; }
+
+async function load() {
+  const r = await fetch(url("/api/dorm/check"));
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { $("sub").textContent = ""; msg(esc(d.error || "Ошибка"), "err"); $("save").disabled = true; return; }
+  D = d;
+  $("sub").textContent = `${d.who} · вечер ${d.date.slice(8)}.${d.date.slice(5, 7)} · отбой ${d.lightsOut}`;
+  for (const r of d.rooms) for (const s of r.residents) if (s.status) marks.set(s.id, { status: s.status, note: s.note });
+  const fl = d.floors.filter((f) => d.rooms.some((r) => r.floor === f));
+  floor = fl[0] ?? d.floors[0];
+  $("floors").innerHTML = fl.length > 1 ? fl.map((f) => `<button data-f="${f}">${f} этаж</button>`).join("") : "";
+  $("floors").querySelectorAll("button").forEach((b) => (b.onclick = () => { floor = Number(b.dataset.f); render(); }));
+  render();
+}
+
+function render() {
+  try { const dr = JSON.parse(localStorage.getItem(draftKey()) || "null"); if (dr) for (const [k, v] of Object.entries(dr)) if (!marks.has(k)) marks.set(k, v); } catch {}
+  $("floors").querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", Number(b.dataset.f) === floor));
+  const rooms = D.rooms.filter((r) => r.floor === floor && r.residents.length);
+  const chk = D.checks.find((c) => c.floor === floor);
+  msg(chk ? `✔ Этаж уже отмечен в ${new Date(chk.at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bishkek" })} (${esc(chk.by)}). Можно исправить и сохранить снова.` : "", "ok");
+  $("rooms").innerHTML = rooms.length ? rooms.map((r) => `<div class="room"><div class="rh"><b>${esc(r.number)}</b><button class="all" data-all="${r.id}">✅ Все на месте</button></div>
+    ${r.residents.map((s) => { const m = marks.get(s.id); return `<div class="p" data-s="${s.id}"><div class="pr"><div class="nm">${esc(s.fio)}<small>${esc(s.group)}</small></div>
+      <div class="seg">${ORDER.map((st) => `<button class="${st} ${m?.status === st ? "on" : ""}" data-st="${st}" title="${SHORT[st]}" aria-label="${SHORT[st]}">${D.statuses[st].icon}</button>`).join("")}</div></div>
+      ${m && m.status !== "here" ? `<input placeholder="Комментарий: где, кто отпустил…" value="${esc(m.note || "")}">` : ""}</div>`; }).join("")}</div>`).join("")
+    : `<div class="empty">На этом этаже пока нет жильцов.</div>`;
+  $("rooms").querySelectorAll(".p").forEach((p) => {
+    p.querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => { const cur = marks.get(p.dataset.s) || {}; marks.set(p.dataset.s, { status: b.dataset.st, note: b.dataset.st === "here" ? "" : cur.note || "" }); saveDraft(); render(); }));
+    const inp = p.querySelector("input");
+    if (inp) inp.oninput = () => { marks.get(p.dataset.s).note = inp.value; saveDraft(); };
+  });
+  $("rooms").querySelectorAll("[data-all]").forEach((b) => (b.onclick = () => {
+    const r = D.rooms.find((x) => x.id === b.dataset.all);
+    for (const s of r.residents) marks.set(s.id, { status: "here", note: "" });
+    saveDraft(); render();
+  }));
+  count();
+}
+
+function floorPeople() { return D.rooms.filter((r) => r.floor === floor).flatMap((r) => r.residents); }
+function count() {
+  const ppl = floorPeople();
+  const done = ppl.filter((s) => marks.has(s.id)).length;
+  const away = ppl.filter((s) => marks.get(s.id)?.status && marks.get(s.id).status !== "here").length;
+  $("cnt").innerHTML = `Отмечено <b>${done}</b> из ${ppl.length}${away ? ` · не на месте: <b style="color:var(--bad)">${away}</b>` : ""}`;
+  $("save").disabled = !done;
+}
+function saveDraft() {
+  try { localStorage.setItem(draftKey(), JSON.stringify(Object.fromEntries(floorPeople().filter((s) => marks.has(s.id)).map((s) => [s.id, marks.get(s.id)])))); } catch {}
+}
+
+$("save").onclick = async () => {
+  const ppl = floorPeople();
+  const left = ppl.filter((s) => !marks.has(s.id)).length;
+  if (left && !confirm(`Не отмечено: ${left}. Сохранить так?`)) return;
+  $("save").disabled = true;
+  const r = await fetch(url("/api/dorm/check"), { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ floor, marks: ppl.filter((s) => marks.has(s.id)).map((s) => ({ student: s.id, ...marks.get(s.id) })) }) });
+  const d = await r.json().catch(() => ({}));
+  $("save").disabled = false;
+  if (!r.ok) return msg(esc(d.error || "Ошибка сохранения"), "err");
+  try { localStorage.removeItem(draftKey()); } catch {}
+  D.checks = D.checks.filter((c) => c.floor !== floor).concat({ floor, by: D.who, at: new Date().toISOString() });
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  msg(`✔ Сохранено: ${d.saved} из ${d.total}. Итог отправлен администратору.`, "ok");
+};
+load();
+</script>
+</body>
+</html>
