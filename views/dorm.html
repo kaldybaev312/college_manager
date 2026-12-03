@@ -64,14 +64,15 @@ input[type=text],input[type=date],input[type=time],input[type=number],select{bor
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-size:12px;color:var(--text-2);font-weight:700}
-.keeper{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:10px 0;border-bottom:1px solid var(--line)}
-.keeper code{font-size:12px;background:var(--surface-2);padding:3px 6px;border-radius:6px;word-break:break-all}
 .chk{display:inline-flex;gap:4px;align-items:center;margin-right:10px}
 .m-overlay{position:fixed;inset:0;background:rgba(15,23,42,.5);display:none;align-items:flex-start;justify-content:center;padding:6vh 16px;z-index:50;overflow:auto}
 .m-box{background:var(--surface);border-radius:18px;padding:18px;width:100%;max-width:480px}
 .m-box h3{margin:0 0 6px;font-size:18px}
 .list-item{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
-.sr{max-height:240px;overflow:auto;margin-top:6px}
+.sr{max-height:300px;overflow:auto;margin-top:6px}
+.sr label{display:flex;gap:8px;align-items:center;padding:6px 2px;border-bottom:1px solid var(--line);cursor:pointer}
+.sr label.dis{opacity:.45;cursor:default}
+.sr label span{flex:1;min-width:0}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:12px;font-weight:600;z-index:99;display:none;max-width:90vw}
 .toast.err{background:var(--bad)}
 .hide{display:none!important}
@@ -88,12 +89,13 @@ th{font-size:12px;color:var(--text-2);font-weight:700}
   <div class="tabs" role="tablist">
     <button data-tab="map" aria-selected="true">Карта</button>
     <button data-tab="hist">История проверок</button>
-    <button data-tab="set">Комнаты и ответственные</button>
+    <button data-tab="set">Комнаты и отбой</button>
   </div>
 
   <section id="tab-map">
     <div class="row" style="margin-bottom:10px"><label class="hint" style="margin:0">Вечер: <input type="date" id="date"></label>
       <span class="hint" style="margin:0">Нажмите на комнату, чтобы заселить или выселить.</span></div>
+    <div class="card" id="gcard"><h2>Отметка по группам</h2><p class="hint">За проживающих отвечает мастер их группы: он видит своих студентов в кабинете и отмечает их после отбоя.</p><div id="gtable"></div></div>
     <div id="floors"></div>
   </section>
 
@@ -107,7 +109,7 @@ th{font-size:12px;color:var(--text-2);font-weight:700}
   <section id="tab-set" class="hide">
     <div class="card">
       <h2>Время отбоя</h2>
-      <p class="hint">Через 30 минут после отбоя администратору придёт напоминание, если какой-то этаж не отмечен.</p>
+      <p class="hint">В отбой мастерам придёт напоминание в Telegram; через 30 минут администратору — список групп, которые не отмечены.</p>
       <div class="row"><input type="time" id="lo"><button class="btn" id="lo-save">Сохранить</button></div>
     </div>
     <div class="card">
@@ -116,21 +118,17 @@ th{font-size:12px;color:var(--text-2);font-weight:700}
       <div class="row"><input type="number" id="r-from" placeholder="с № (201)" style="width:120px"><input type="number" id="r-to" placeholder="по № (212)" style="width:120px">
         <label>мест <input type="number" id="r-cap" value="4" min="1" max="20" style="width:70px"></label><button class="btn" id="r-add">Добавить</button></div>
     </div>
-    <div class="card">
-      <h2>Ответственные за этажи</h2>
-      <p class="hint">Каждый получает свою ссылку и отмечает свои этажи с телефона, без логина и пароля. Если ссылка попала не тому — выдайте новую.</p>
-      <div id="keepers"></div>
-      <div class="row" style="margin-top:12px"><input type="text" id="k-name" placeholder="ФИО мастера" style="flex:1 1 220px"><input type="text" id="k-phone" placeholder="Телефон (необязательно)" style="width:180px">
-        <span id="k-floors"></span><button class="btn" id="k-add">Добавить</button></div>
-    </div>
   </section>
 </div>
 
 <div class="m-overlay" id="room-modal"><div class="m-box">
   <h3 id="rm-title"></h3><div class="hint" id="rm-sub"></div>
   <div id="rm-res"></div>
-  <div style="margin-top:12px"><b>Заселить студента</b>
-    <input type="text" id="rm-q" placeholder="Начните вводить ФИО…" style="width:100%;margin-top:6px"><div class="sr" id="rm-sr"></div></div>
+  <div style="margin-top:12px"><b>Заселить студентов</b>
+    <div class="row" style="margin-top:6px"><select id="rm-g" style="flex:1 1 200px"><option value="">— выберите группу —</option></select>
+      <input type="text" id="rm-q" placeholder="или поиск по ФИО" style="flex:1 1 160px"></div>
+    <div class="sr" id="rm-sr"></div>
+    <div class="row hide" id="rm-pick" style="margin-top:8px;justify-content:space-between"><span class="hint" id="rm-cnt" style="margin:0"></span><button class="btn" id="rm-in">Заселить выбранных</button></div></div>
   <div class="row" style="margin-top:12px;justify-content:space-between">
     <label>Мест <input type="number" id="rm-cap" min="1" max="20" style="width:70px"></label>
     <div class="row"><button class="btn danger sm" id="rm-del">Удалить комнату</button><button class="btn ghost" id="rm-close">Закрыть</button></div>
@@ -184,23 +182,15 @@ function render() {
   $("floors").innerHTML = floors.map((f) => {
     const rooms = S.rooms.filter((r) => r.floor === f);
     const res = rooms.flatMap((r) => r.residents);
-    const chk = S.checks.find((c) => c.floor === f);
-    const keepers = S.keepers.filter((k) => k.floors.includes(f)).map((k) => k.name).join(", ");
-    const badge = !res.length ? "" : chk ? `<span class="pill good">✔ отмечен ${hm(chk.at)} · ${esc(chk.by)}</span>` : `<span class="pill ${S.date === S.today ? "muted" : "bad"}">не отмечен</span>`;
     return `<div class="floor"><div class="floor-head"><h2>${f} этаж</h2>
-      <span class="meta">${rooms.length} комн. · ${res.length} из ${rooms.reduce((a, r) => a + r.capacity, 0)} мест · ответственный: ${esc(keepers || "не назначен")}</span>${badge}</div>
+      <span class="meta">${rooms.length} комн. · ${res.length} из ${rooms.reduce((a, r) => a + r.capacity, 0)} мест</span></div>
       ${rooms.length ? `<div class="rooms">${rooms.map(roomCard).join("")}</div>` : `<p class="hint">Комнат пока нет — добавьте во вкладке «Комнаты и ответственные».</p>`}</div>`;
   }).join("");
   document.querySelectorAll(".room").forEach((el) => (el.onclick = () => showRoom(el.dataset.id)));
 
   $("lo").value = S.cfg.lightsOut;
-  $("k-floors").innerHTML = (S.cfg.floors || [2, 3, 4]).map((f) => `<label class="chk"><input type="checkbox" value="${f}">${f} эт.</label>`).join("");
-  $("keepers").innerHTML = S.keepers.length ? S.keepers.map((k) => `<div class="keeper"><div><b>${esc(k.name)}</b> ${k.phone ? `· ${esc(k.phone)}` : ""} · этажи: ${k.floors.join(", ")}<br><code>${esc(k.link)}</code></div>
-      <div class="row"><button class="btn sm" data-copy="${esc(k.link)}">Копировать</button><button class="btn ghost sm" data-new="${k.id}">Новая ссылка</button><button class="btn danger sm" data-delk="${k.id}">✕</button></div></div>`).join("")
-    : `<p class="hint">Пока никого. Добавьте мастера и выберите его этажи.</p>`;
-  document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast("Ссылка скопирована — отправьте мастеру"))));
-  document.querySelectorAll("[data-new]").forEach((b) => (b.onclick = async () => { if (!confirm("Старая ссылка перестанет работать. Продолжить?")) return; await api(`/api/admin/dorm/keepers/${b.dataset.new}`, { method: "PUT", body: { newLink: true } }); toast("Новая ссылка создана"); load(); }));
-  document.querySelectorAll("[data-delk]").forEach((b) => (b.onclick = async () => { if (!confirm("Удалить ответственного?")) return; await api(`/api/admin/dorm/keepers/${b.dataset.delk}`, { method: "DELETE" }); load(); }));
+  $("gtable").innerHTML = S.groups.length ? `<table><thead><tr><th>Группа</th><th>Мастер</th><th>Проживает</th><th>Отметка ${ddmm(S.date)}</th></tr></thead><tbody>${S.groups.map((g) => `<tr><td><b>${esc(g.name)}</b></td><td>${esc(g.master || "—")}</td><td>${g.count}</td>
+    <td>${g.checkedAt ? `<span class="pill good">✔ ${hm(g.checkedAt)} · ${esc(g.checkedBy)}</span>` : `<span class="pill ${S.date === S.today ? "muted" : "bad"}">не отмечена</span>`}</td></tr>`).join("")}</tbody></table>` : `<p class="hint">Пока никто не заселён.</p>`;
 }
 
 function roomCard(r) {
@@ -221,24 +211,39 @@ function showRoom(id) {
   $("rm-cap").value = r.capacity;
   $("rm-res").innerHTML = r.residents.length ? r.residents.map((s) => `<div class="list-item"><span>${esc(s.fio)} <small class="hint">${esc(s.group)}</small></span><button class="btn danger sm" data-out="${s.id}">Выселить</button></div>`).join("") : `<p class="hint">Пока никто не живёт.</p>`;
   $("rm-res").querySelectorAll("[data-out]").forEach((b) => (b.onclick = async () => { if (!confirm("Выселить студента из общежития?")) return; await api(`/api/admin/dorm/residents/${b.dataset.out}`, { method: "DELETE" }); toast("Выселен"); load(); }));
-  $("rm-q").value = ""; $("rm-sr").innerHTML = "";
+  $("rm-q").value = ""; $("rm-sr").innerHTML = ""; $("rm-pick").classList.add("hide");
   $("room-modal").style.display = "flex";
-  setTimeout(() => $("rm-q").focus(), 50);
+  loadGroups();
 }
 function closeRoom() { openRoom = null; $("room-modal").style.display = "none"; }
 $("rm-close").onclick = closeRoom;
 $("room-modal").onclick = (e) => { if (e.target.id === "room-modal") closeRoom(); };
+let GROUPS = null;
+async function loadGroups() {
+  if (!GROUPS) GROUPS = await api("/api/admin/dorm/groups");
+  const cur = $("rm-g").value;
+  $("rm-g").innerHTML = `<option value="">— выберите группу —</option>` + GROUPS.map((g) => `<option value="${g.id}">${esc(g.name)}${g.master ? ` — ${esc(g.master)}` : ""}</option>`).join("");
+  $("rm-g").value = cur;
+  if (cur) showList(`/api/admin/dorm/students?group=${cur}`);
+}
+function free() { const r = S.rooms.find((x) => x.id === openRoom); return r ? Math.max(0, r.capacity - r.residents.length) : 0; }
+async function showList(url) {
+  const list = await api(url);
+  const room = S.rooms.find((x) => x.id === openRoom);
+  $("rm-sr").innerHTML = list.map((s) => { const inThis = room && s.room === room.number;
+    return `<label class="${inThis ? "dis" : ""}"><input type="checkbox" value="${s.id}" ${inThis ? "disabled checked" : ""}><span>${esc(s.fio)} <small class="hint">${esc(s.group)}</small></span>
+      <small class="hint">${inThis ? "живёт здесь" : s.room ? `живёт в ${esc(s.room)}` : ""}</small></label>`; }).join("") || `<p class="hint">Не найдено</p>`;
+  $("rm-pick").classList.toggle("hide", !list.length);
+  const upd = () => { const n = $("rm-sr").querySelectorAll("input:checked:not(:disabled)").length; $("rm-cnt").textContent = `Выбрано ${n} · свободно мест ${free()}`; $("rm-in").disabled = !n || n > free(); };
+  $("rm-sr").querySelectorAll("input").forEach((x) => (x.onchange = upd));
+  upd();
+}
+$("rm-g").onchange = () => { $("rm-q").value = ""; if ($("rm-g").value) showList(`/api/admin/dorm/students?group=${$("rm-g").value}`); else { $("rm-sr").innerHTML = ""; $("rm-pick").classList.add("hide"); } };
 let qT;
-$("rm-q").oninput = () => {
-  clearTimeout(qT);
-  qT = setTimeout(async () => {
-    const list = await api(`/api/admin/dorm/students?q=${encodeURIComponent($("rm-q").value)}`);
-    $("rm-sr").innerHTML = list.map((s) => `<div class="list-item"><span>${esc(s.fio)} <small class="hint">${esc(s.group)}${s.room ? ` · живёт в ${esc(s.room)}` : ""}</small></span>
-      <button class="btn sm" data-in="${s.id}">${s.room ? "Переселить" : "Заселить"}</button></div>`).join("") || `<p class="hint">Не найдено</p>`;
-    $("rm-sr").querySelectorAll("[data-in]").forEach((b) => (b.onclick = async () => {
-      try { const d = await api("/api/admin/dorm/residents", { method: "POST", body: { studentId: b.dataset.in, roomId: openRoom } }); toast(d.moved ? "Переселён" : "Заселён"); load(); } catch (e) { toast(e.message, true); }
-    }));
-  }, 250);
+$("rm-q").oninput = () => { clearTimeout(qT); qT = setTimeout(() => { if ($("rm-q").value.trim().length < 2) return; $("rm-g").value = ""; showList(`/api/admin/dorm/students?q=${encodeURIComponent($("rm-q").value)}`); }, 250); };
+$("rm-in").onclick = async () => {
+  const ids = [...$("rm-sr").querySelectorAll("input:checked:not(:disabled)")].map((x) => x.value);
+  try { const d = await api("/api/admin/dorm/residents", { method: "POST", body: { studentIds: ids, roomId: openRoom } }); toast(`Заселено: ${d.added}${d.moved ? `, переселено: ${d.moved}` : ""}`); await load(); if ($("rm-g").value) showList(`/api/admin/dorm/students?group=${$("rm-g").value}`); } catch (e) { toast(e.message, true); }
 };
 $("rm-cap").onchange = async () => { await api(`/api/admin/dorm/rooms/${openRoom}`, { method: "PUT", body: { capacity: $("rm-cap").value } }); load(); };
 $("rm-del").onclick = async () => { if (!confirm("Удалить комнату?")) return; try { await api(`/api/admin/dorm/rooms/${openRoom}`, { method: "DELETE" }); closeRoom(); load(); } catch (e) { toast(e.message, true); } };
@@ -249,15 +254,10 @@ $("r-add").onclick = async () => {
   const a = $("r-from").value, b = $("r-to").value || a;
   try { const d = await api("/api/admin/dorm/rooms", { method: "POST", body: a === b ? { number: a, capacity: $("r-cap").value } : { from: a, to: b, capacity: $("r-cap").value } }); toast(`Добавлено комнат: ${d.added}${d.skipped ? `, уже были: ${d.skipped}` : ""}`); load(); } catch (e) { toast(e.message, true); }
 };
-$("k-add").onclick = async () => {
-  const floors = [...$("k-floors").querySelectorAll("input:checked")].map((x) => Number(x.value));
-  try { await api("/api/admin/dorm/keepers", { method: "POST", body: { name: $("k-name").value, phone: $("k-phone").value, floors } }); $("k-name").value = ""; $("k-phone").value = ""; toast("Добавлен — скопируйте ссылку и отправьте мастеру"); load(); } catch (e) { toast(e.message, true); }
-};
-
 async function loadHist() {
   if (!$("h-from").value) { const t = new Date(); $("h-to").value = S?.today || t.toISOString().slice(0, 10); t.setDate(t.getDate() - 7); $("h-from").value = t.toISOString().slice(0, 10); }
   const list = await api(`/api/admin/dorm/history?from=${$("h-from").value}&to=${$("h-to").value}`);
-  $("hist").innerHTML = list.length ? `<table><thead><tr><th>Вечер</th><th>Этаж</th><th>Отметил</th><th>На месте</th><th>Не на месте</th></tr></thead><tbody>${list.map((c) => `<tr><td>${ddmm(c.date)}</td><td>${c.floor}</td><td>${esc(c.by)}<br><small class="hint">${hm(c.at)}</small></td><td><b>${c.here}</b> из ${c.total}</td>
+  $("hist").innerHTML = list.length ? `<table><thead><tr><th>Вечер</th><th>Группа</th><th>Отметил</th><th>На месте</th><th>Не на месте</th></tr></thead><tbody>${list.map((c) => `<tr><td>${ddmm(c.date)}</td><td>${esc(c.group)}</td><td>${esc(c.by)}<br><small class="hint">${hm(c.at)}</small></td><td><b>${c.here}</b> из ${c.total}</td>
     <td>${c.away.map((a) => `${S.statuses[a.status].icon} ${esc(a.fio)}${a.note ? ` — <i>${esc(a.note)}</i>` : ""}`).join("<br>") || "—"}</td></tr>`).join("")}</tbody></table>` : `<p class="hint">За этот период проверок нет.</p>`;
 }
 $("h-load").onclick = loadHist;

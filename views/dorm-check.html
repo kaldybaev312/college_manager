@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Проверка общежития | ПЛ №3</title>
+<title>Общежитие | ПЛ №3</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700;800&display=swap">
 <link rel="icon" type="image/png" href="/icons/favicon-32.png">
@@ -33,10 +33,10 @@ header p{margin:3px 0 0;color:#c9d6ff;font-size:13px}
 .p{padding:7px 0;border-top:1px solid var(--line)}
 .p:first-of-type{border-top:0}
 .pr{display:flex;gap:8px;align-items:center}
-.nm{font-weight:600;flex:1;min-width:0;line-height:1.2}
+.nm{font-weight:600;flex:1;min-width:0;line-height:1.2;font-size:14px;overflow-wrap:anywhere}
 .nm small{display:block;color:var(--muted);font-weight:400;font-size:12px}
-.seg{display:flex;gap:4px;flex:none}
-.seg button{width:44px;height:44px;border:1px solid var(--line);background:var(--surface);border-radius:10px;font-size:19px;padding:0;filter:grayscale(1);opacity:.45}
+.seg{display:flex;gap:3px;flex:none}
+.seg button{width:40px;height:42px;border:1px solid var(--line);background:var(--surface);border-radius:10px;font-size:19px;padding:0;filter:grayscale(1);opacity:.45}
 .seg button.on{filter:none;opacity:1}
 .seg button.on.here{background:var(--good-bg);border-color:var(--good);color:var(--good)}
 .seg button.on.absent{background:var(--bad-bg);border-color:var(--bad);color:var(--bad)}
@@ -50,11 +50,14 @@ header p{margin:3px 0 0;color:#c9d6ff;font-size:13px}
 .bar .cnt b{color:var(--text);font-size:16px}
 .save{border:0;background:var(--accent);color:#fff;border-radius:12px;padding:12px 18px;font:800 15px 'Golos Text',sans-serif}
 .save:disabled{opacity:.5}
+.gh{color:var(--text-2);font-size:13px}
+.rn{flex:none;min-width:40px;text-align:center;font-weight:800;font-size:14px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;font-variant-numeric:tabular-nums}
+.gh b{color:var(--text);font-size:15px}
 .empty{color:var(--text-2);text-align:center;padding:30px 10px}
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>🛏 Проверка после отбоя</h1><p id="sub">Загрузка…</p></div></header>
+<header><div class="wrap"><h1>🛏 Мои студенты в общежитии</h1><p id="sub">Загрузка…</p></div></header>
 <div class="wrap">
   <div class="floors" id="floors"></div>
   <div class="legend">✅ на месте · ❌ нет · 🏠 отпущен · 🤒 болеет</div>
@@ -66,55 +69,52 @@ header p{margin:3px 0 0;color:#c9d6ff;font-size:13px}
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const T = new URLSearchParams(location.search).get("t") || "";
-const url = (p) => p + (T ? `?t=${encodeURIComponent(T)}` : "");
+const url = (p) => p;
 const ORDER = ["here", "absent", "leave", "sick"];
 const SHORT = { here: "На месте", absent: "Нет", leave: "Отпущен", sick: "Болеет" };
-let D = null, floor = null;
+let D = null, group = null;
 const marks = new Map(); // studentId -> {status, note}
-const draftKey = () => `dorm-draft-${D.date}-${floor}`;
+const draftKey = () => `dorm-draft-${D.date}-${group}`;
 
 function msg(t, kind) { $("msg").innerHTML = t ? `<div class="banner ${kind || ""}">${t}</div>` : ""; }
 
 async function load() {
   const r = await fetch(url("/api/dorm/check"));
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) { $("sub").textContent = ""; msg(esc(d.error || "Ошибка"), "err"); $("save").disabled = true; return; }
+  if (!r.ok) { $("sub").textContent = ""; msg(esc(d.error || "Ошибка") + (r.status === 401 ? ' — <a href="/login">войти</a>' : ""), "err"); $("save").disabled = true; return; }
   D = d;
-  $("sub").textContent = `${d.who} · вечер ${d.date.slice(8)}.${d.date.slice(5, 7)} · отбой ${d.lightsOut}`;
+  $("sub").textContent = `Проверка после отбоя · вечер ${d.date.slice(8)}.${d.date.slice(5, 7)} · отбой ${d.lightsOut}`;
   for (const r of d.rooms) for (const s of r.residents) if (s.status) marks.set(s.id, { status: s.status, note: s.note });
-  const fl = d.floors.filter((f) => d.rooms.some((r) => r.floor === f));
-  floor = fl[0] ?? d.floors[0];
-  $("floors").innerHTML = fl.length > 1 ? fl.map((f) => `<button data-f="${f}">${f} этаж</button>`).join("") : "";
-  $("floors").querySelectorAll("button").forEach((b) => (b.onclick = () => { floor = Number(b.dataset.f); render(); }));
+  group = d.groups[0]?.id || null;
+  $("floors").innerHTML = d.groups.length > 1 ? d.groups.map((g) => `<button data-g="${g.id}">${esc(g.name)} · ${g.count}</button>`).join("") : "";
+  $("floors").querySelectorAll("button").forEach((b) => (b.onclick = () => { group = b.dataset.g; render(); }));
   render();
 }
 
 function render() {
   try { const dr = JSON.parse(localStorage.getItem(draftKey()) || "null"); if (dr) for (const [k, v] of Object.entries(dr)) if (!marks.has(k)) marks.set(k, v); } catch {}
-  $("floors").querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", Number(b.dataset.f) === floor));
-  const rooms = D.rooms.filter((r) => r.floor === floor && r.residents.length);
-  const chk = D.checks.find((c) => c.floor === floor);
-  msg(chk ? `✔ Этаж уже отмечен в ${new Date(chk.at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bishkek" })} (${esc(chk.by)}). Можно исправить и сохранить снова.` : "", "ok");
-  $("rooms").innerHTML = rooms.length ? rooms.map((r) => `<div class="room"><div class="rh"><b>${esc(r.number)}</b><button class="all" data-all="${r.id}">✅ Все на месте</button></div>
-    ${r.residents.map((s) => { const m = marks.get(s.id); return `<div class="p" data-s="${s.id}"><div class="pr"><div class="nm">${esc(s.fio)}<small>${esc(s.group)}</small></div>
+  $("floors").querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", b.dataset.g === group));
+  const ppl = D.rooms.flatMap((r) => r.residents.filter((s) => s.groupId === group).map((s) => ({ ...s, room: r.number })));
+  const g = D.groups.find((x) => x.id === group);
+  if (g?.checkedAt) msg(`✔ Группа уже отмечена в ${new Date(g.checkedAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bishkek" })} (${esc(g.checkedBy)}). Можно исправить и сохранить снова.`, "ok");
+  else if (!$("msg").innerHTML.includes("Сохранено")) msg("");
+  $("rooms").innerHTML = ppl.length ? `<div class="room"><div class="rh"><span class="gh"><b>${esc(g.name)}</b> · проживает ${ppl.length}</span><button class="all" id="all">✅ Все на месте</button></div>
+    ${ppl.map((s) => { const m = marks.get(s.id); return `<div class="p" data-s="${s.id}"><div class="pr"><span class="rn">${esc(s.room)}</span><div class="nm">${esc(s.fio.split(" ").slice(0, 2).join(" "))}<small>${esc(s.fio.split(" ").slice(2).join(" "))}</small></div>
       <div class="seg">${ORDER.map((st) => `<button class="${st} ${m?.status === st ? "on" : ""}" data-st="${st}" title="${SHORT[st]}" aria-label="${SHORT[st]}">${D.statuses[st].icon}</button>`).join("")}</div></div>
-      ${m && m.status !== "here" ? `<input placeholder="Комментарий: где, кто отпустил…" value="${esc(m.note || "")}">` : ""}</div>`; }).join("")}</div>`).join("")
-    : `<div class="empty">На этом этаже пока нет жильцов.</div>`;
+      ${m && m.status !== "here" ? `<input placeholder="Комментарий: где, кто отпустил…" value="${esc(m.note || "")}">` : ""}</div>`; }).join("")}</div>
+    <p class="gh" style="text-align:center">Сначала отметьте тех, кого нет, затем «Все на месте» — остальные станут ✅.</p>`
+    : `<div class="empty">Ваши студенты пока не заселены в общежитие. Заселяет администратор.</div>`;
   $("rooms").querySelectorAll(".p").forEach((p) => {
     p.querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => { const cur = marks.get(p.dataset.s) || {}; marks.set(p.dataset.s, { status: b.dataset.st, note: b.dataset.st === "here" ? "" : cur.note || "" }); saveDraft(); render(); }));
     const inp = p.querySelector("input");
     if (inp) inp.oninput = () => { marks.get(p.dataset.s).note = inp.value; saveDraft(); };
   });
-  $("rooms").querySelectorAll("[data-all]").forEach((b) => (b.onclick = () => {
-    const r = D.rooms.find((x) => x.id === b.dataset.all);
-    for (const s of r.residents) marks.set(s.id, { status: "here", note: "" });
-    saveDraft(); render();
-  }));
+  // «Все на месте» отмечает только ещё не отмеченных — уже поставленные «нет/отпущен/болеет» не трогает
+  if ($("all")) $("all").onclick = () => { for (const s of ppl) if (!marks.has(s.id)) marks.set(s.id, { status: "here", note: "" }); saveDraft(); render(); };
   count();
 }
 
-function floorPeople() { return D.rooms.filter((r) => r.floor === floor).flatMap((r) => r.residents); }
+function floorPeople() { return D.rooms.flatMap((r) => r.residents).filter((s) => s.groupId === group); }
 function count() {
   const ppl = floorPeople();
   const done = ppl.filter((s) => marks.has(s.id)).length;
@@ -132,13 +132,13 @@ $("save").onclick = async () => {
   if (left && !confirm(`Не отмечено: ${left}. Сохранить так?`)) return;
   $("save").disabled = true;
   const r = await fetch(url("/api/dorm/check"), { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ floor, marks: ppl.filter((s) => marks.has(s.id)).map((s) => ({ student: s.id, ...marks.get(s.id) })) }) });
+    body: JSON.stringify({ group, marks: ppl.filter((s) => marks.has(s.id)).map((s) => ({ student: s.id, ...marks.get(s.id) })) }) });
   const d = await r.json().catch(() => ({}));
   $("save").disabled = false;
   if (!r.ok) return msg(esc(d.error || "Ошибка сохранения"), "err");
   try { localStorage.removeItem(draftKey()); } catch {}
-  D.checks = D.checks.filter((c) => c.floor !== floor).concat({ floor, by: D.who, at: new Date().toISOString() });
-  render();
+  const gg = D.groups.find((x) => x.id === group); if (gg) Object.assign(gg, { checkedAt: new Date().toISOString(), checkedBy: D.who });
+  msg(""); render();
   window.scrollTo({ top: 0, behavior: "smooth" });
   msg(`✔ Сохранено: ${d.saved} из ${d.total}. Итог отправлен администратору.`, "ok");
 };

@@ -2335,8 +2335,8 @@ staffAttendance.registerRoutes(app, { requireAdmin, requireAuth, safeEq, content
 staffAttendance.schedule(bot);
 
 // Общежитие: карта комнат, вечерняя проверка после отбоя (dorm.js)
-const dorm = require("./dorm").create({ Student, Group, notifyAdmins: (m) => notifyAdmins(m), getSession, publicUrl: process.env.RENDER_EXTERNAL_URL || "https://pl3service.onrender.com" });
-dorm.registerRoutes(app, { requireAdmin });
+const dorm = require("./dorm").create({ Student, Group, Curator, notifyAdmins: (m) => notifyAdmins(m), notifyCurators: (g, m) => notifyCuratorsOfGroup(g, m), getSession, publicUrl: process.env.RENDER_EXTERNAL_URL || "https://pl3service.onrender.com" });
+dorm.registerRoutes(app, { requireAdmin, requireAuth });
 dorm.schedule();
 
 // Еженедельный бэкап базы в Telegram администраторам (backup.js)
