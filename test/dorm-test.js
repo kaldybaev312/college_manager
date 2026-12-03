@@ -1,4 +1,4 @@
-// Общежитие: комнаты, заселение, ответственные по ссылке, проверка после отбоя, напоминание. БД в памяти.
+// Общежитие: комнаты, заселение из списка группы, мастер отмечает своих студентов, напоминания. БД в памяти.
 const Module = require("module");
 const path = require("path");
 const assert = require("assert/strict");
@@ -11,14 +11,15 @@ const express = require("express");
 const { Schema } = fake;
 const Group = fake.model("Group", new Schema({ name: String, kind: { type: String, default: "students" } }));
 const Student = fake.model("Student", new Schema({ fio: String, group: Schema.Types.ObjectId }));
+const Curator = fake.model("Curator", new Schema({ username: String, fullName: String, groups: [Schema.Types.ObjectId] }));
 const sessionOf = (req) => { try { return JSON.parse(req.headers["x-test-session"]); } catch { return null; } };
 const requireAdmin = (req, res, next) => (sessionOf(req)?.role === "admin" ? next() : res.status(403).json({ error: "Admin only" }));
-const sent = [];
+const sent = [], toCur = [];
 const dormMod = require("../dorm");
-const dorm = dormMod.create({ Student, Group, notifyAdmins: async (m) => sent.push(m), getSession: sessionOf, publicUrl: "https://x" });
+const dorm = dormMod.create({ Student, Group, Curator, notifyAdmins: async (m) => sent.push(m), notifyCurators: async (g, m) => toCur.push([String(g), m]), getSession: sessionOf, publicUrl: "https://x" });
 const app = express();
 app.use(express.json());
-dorm.registerRoutes(app, { requireAdmin });
+dorm.registerRoutes(app, { requireAdmin, requireAuth: (q, r, n) => n() });
 
 let base, passed = 0, failed = 0;
 const ADMIN = { role: "admin", username: "boss" };
@@ -33,9 +34,14 @@ const t = async (n, f) => { try { await f(); passed++; console.log("  ✓", n); 
 (async () => {
   const srv = app.listen(0); await new Promise((r) => srv.once("listening", r));
   base = `http://127.0.0.1:${srv.address().port}`;
-  const g = await Group.create({ name: "АЭк-1-25" });
+  const g = await Group.create({ name: "WEB-6-25" }), g2 = await Group.create({ name: "АЭк-1-25" });
+  await Group.create({ name: "Мастера", kind: "masters" });
+  await Curator.create({ username: "ilim", fullName: "Илим", groups: [g._id] });
+  await Curator.create({ username: "asan", fullName: "Асан", groups: [g2._id] });
+  const ILIM = { role: "curator", username: "ilim", curatorId: String((await Curator.findOne({ username: "ilim" }).lean())._id), groupIds: [String(g._id)] };
   const [a, b, c] = await Promise.all(["Айбашев Адилет", "Бектуров Баяман", "Осмонов Нурбек"].map((fio) => Student.create({ fio, group: g._id })));
-  let room201, room305, token;
+  const d2 = await Student.create({ fio: "Жумабаев Эмир", group: g2._id });
+  let room201, room305;
 
   await t("ночь до 08:00 относится к предыдущему вечеру", async () => {
     assert.equal(dormMod.nightKey(Date.parse("2026-12-03T22:30:00+06:00")), "2026-12-03");
@@ -43,7 +49,7 @@ const t = async (n, f) => { try { await f(); passed++; console.log("  ✓", n); 
     assert.equal(dormMod.nightKey(Date.parse("2026-12-04T09:00:00+06:00")), "2026-12-04");
   });
   await t("комнаты: только админ, диапазон, этаж по первой цифре, без дублей", async () => {
-    assert.equal((await api(null, "POST", "/api/admin/dorm/rooms", { number: "201" })).status, 403);
+    assert.equal((await api(ILIM, "POST", "/api/admin/dorm/rooms", { number: "201" })).status, 403);
     assert.equal((await api(ADMIN, "POST", "/api/admin/dorm/rooms", { from: 201, to: 203, capacity: 2 })).data.added, 3);
     assert.equal((await api(ADMIN, "POST", "/api/admin/dorm/rooms", { number: "305" })).data.added, 1);
     assert.equal((await api(ADMIN, "POST", "/api/admin/dorm/rooms", { number: "201" })).data.skipped, 1);
@@ -53,59 +59,61 @@ const t = async (n, f) => { try { await f(); passed++; console.log("  ✓", n); 
     room201 = d.rooms.find((r) => r.number === "201"); room305 = d.rooms.find((r) => r.number === "305");
     assert.equal(room201.floor, 2); assert.equal(room305.floor, 3); assert.equal(room201.capacity, 2);
   });
-  await t("заселение, лимит мест, переселение, выселение", async () => {
-    assert.equal((await api(ADMIN, "POST", "/api/admin/dorm/residents", { studentId: a._id, roomId: room201.id })).status, 200);
-    assert.equal((await api(ADMIN, "POST", "/api/admin/dorm/residents", { studentId: b._id, roomId: room201.id })).status, 200);
-    const full = await api(ADMIN, "POST", "/api/admin/dorm/residents", { studentId: c._id, roomId: room201.id });
-    assert.equal(full.status, 400); assert.match(full.data.error, /заполнена/);
-    assert.equal((await api(ADMIN, "POST", "/api/admin/dorm/residents", { studentId: c._id, roomId: room305.id })).status, 200);
+  await t("выбор из списка: группы с мастером, студенты группы с текущей комнатой", async () => {
+    const gs = (await api(ADMIN, "GET", "/api/admin/dorm/groups")).data;
+    assert.deepEqual(gs.map((x) => [x.name, x.master]), [["АЭк-1-25", "Асан"], ["WEB-6-25", "Илим"]]); // «Мастера» не студенты
+    const st = (await api(ADMIN, "GET", `/api/admin/dorm/students?group=${g._id}`)).data;
+    assert.deepEqual(st.map((x) => x.fio), ["Айбашев Адилет", "Бектуров Баяман", "Осмонов Нурбек"]);
+  });
+  await t("заселение нескольких сразу, лимит мест, переселение, выселение", async () => {
+    const over = await api(ADMIN, "POST", "/api/admin/dorm/residents", { studentIds: [a._id, b._id, c._id], roomId: room201.id });
+    assert.equal(over.status, 400); assert.match(over.data.error, /свободно мест: 2, выбрано: 3/);
+    assert.equal((await api(ADMIN, "POST", "/api/admin/dorm/residents", { studentIds: [a._id, b._id], roomId: room201.id })).data.added, 2);
+    assert.equal((await api(ADMIN, "POST", "/api/admin/dorm/residents", { studentIds: [c._id, d2._id], roomId: room305.id })).data.added, 2);
     const mv = await api(ADMIN, "POST", "/api/admin/dorm/residents", { studentId: b._id, roomId: room305.id });
-    assert.equal(mv.data.moved, true);
-    const s = (await api(ADMIN, "GET", "/api/admin/dorm/students?q=Бек")).data;
-    assert.equal(s[0].room, "305");
-    assert.equal((await api(ADMIN, "DELETE", `/api/admin/dorm/rooms/${room305.id}`)).status, 400); // есть жильцы
-    await api(ADMIN, "POST", "/api/admin/dorm/residents", { studentId: b._id, roomId: room201.id }); // обратно
+    assert.equal(mv.data.moved, 1);
+    const st = (await api(ADMIN, "GET", `/api/admin/dorm/students?group=${g._id}`)).data;
+    assert.equal(st.find((x) => x.fio === "Бектуров Баяман").room, "305");
+    assert.equal((await api(ADMIN, "DELETE", `/api/admin/dorm/rooms/${room305.id}`)).status, 400);
+    await api(ADMIN, "POST", "/api/admin/dorm/residents", { studentId: b._id, roomId: room201.id });
   });
-  await t("ответственный: ссылка, видит только свои этажи", async () => {
-    assert.equal((await api(ADMIN, "POST", "/api/admin/dorm/keepers", { name: "Мастер Асан", floors: [] })).status, 400);
-    const k = await api(ADMIN, "POST", "/api/admin/dorm/keepers", { name: "Мастер Асан", floors: [2] });
-    token = k.data.link.split("t=")[1];
-    assert.match(k.data.link, /^https:\/\/x\/dorm\/check\?t=[a-f0-9]{32}$/);
-    assert.equal((await api(null, "GET", "/api/dorm/check?t=bad")).status, 403);
-    const d = (await api(null, "GET", `/api/dorm/check?t=${token}`)).data;
-    assert.equal(d.who, "Мастер Асан"); assert.deepEqual([...new Set(d.rooms.map((r) => r.floor))], [2]);
+  await t("кабинет мастера: видит только своих студентов и их комнаты", async () => {
+    assert.equal((await api(null, "GET", "/api/dorm/check")).status, 401);
+    const d = (await api(ILIM, "GET", "/api/dorm/check")).data;
+    assert.deepEqual(d.groups.map((x) => [x.name, x.count, x.master]), [["WEB-6-25", 3, "Илим"]]);
+    const all = d.rooms.flatMap((r) => r.residents.map((s) => `${r.number}:${s.fio}`)).sort();
+    assert.deepEqual(all, ["201:Айбашев Адилет", "201:Бектуров Баяман", "305:Осмонов Нурбек"]);
   });
-  await t("проверка: сохраняется, чужой этаж нельзя, итог уходит админам", async () => {
-    assert.equal((await api(null, "POST", `/api/dorm/check?t=${token}`, { floor: 3, marks: [{ student: c._id, status: "here" }] })).status, 403);
-    const r = await api(null, "POST", `/api/dorm/check?t=${token}`, { floor: 2, marks: [
-      { student: a._id, status: "here" }, { student: b._id, status: "absent", note: "ушёл к родственникам" }, { student: c._id, status: "here" } ] });
-    assert.equal(r.status, 200); assert.equal(r.data.saved, 2); assert.equal(r.data.total, 2); // c живёт на 3 этаже — отброшен
+  await t("мастер отмечает свою группу, чужую нельзя, итог уходит админам", async () => {
+    assert.equal((await api(ILIM, "POST", "/api/dorm/check", { group: String(g2._id), marks: [{ student: d2._id, status: "here" }] })).status, 403);
+    const r = await api(ILIM, "POST", "/api/dorm/check", { group: String(g._id), marks: [
+      { student: a._id, status: "here" }, { student: b._id, status: "absent", note: "ушёл к родственникам" }, { student: c._id, status: "here" }, { student: d2._id, status: "here" } ] });
+    assert.equal(r.status, 200); assert.equal(r.data.saved, 3); assert.equal(r.data.total, 3); // чужой студент отброшен
     const msg = sent.at(-1);
-    assert.match(msg, /2 этаж/); assert.match(msg, /на месте: 1 из 2/); assert.match(msg, /201 — Бектуров Баяман \(АЭк-1-25\) — ушёл к родственникам/);
+    assert.match(msg, /группа WEB-6-25/); assert.match(msg, /Отметил: Илим/); assert.match(msg, /на месте: 2 из 3/);
+    assert.match(msg, /Бектуров Баяман — комн\. 201 — ушёл к родственникам/);
     const d = (await api(ADMIN, "GET", "/api/admin/dorm")).data;
     const st = Object.fromEntries(d.rooms.flatMap((x) => x.residents).map((x) => [x.fio, x.status]));
-    assert.deepEqual(st, { "Айбашев Адилет": "here", "Бектуров Баяман": "absent", "Осмонов Нурбек": null });
-    assert.equal(d.checks[0].by, "Мастер Асан");
-    // повторная отметка заменяет, а не дублирует
-    await api(null, "POST", `/api/dorm/check?t=${token}`, { floor: 2, marks: [{ student: a._id, status: "here" }, { student: b._id, status: "here" }] });
-    const h = (await api(ADMIN, "GET", `/api/admin/dorm/history?from=2000-01-01&to=2100-01-01`)).data;
-    assert.equal(h.length, 1); assert.equal(h[0].here, 2);
+    assert.deepEqual(st, { "Айбашев Адилет": "here", "Бектуров Баяман": "absent", "Осмонов Нурбек": "here", "Жумабаев Эмир": null });
+    assert.equal(d.groups.find((x) => x.name === "WEB-6-25").checkedBy, "Илим");
+    await api(ILIM, "POST", "/api/dorm/check", { group: String(g._id), marks: [{ student: a._id, status: "here" }, { student: b._id, status: "here" }, { student: c._id, status: "here" }] });
+    const h = (await api(ADMIN, "GET", "/api/admin/dorm/history?from=2000-01-01&to=2100-01-01")).data;
+    assert.equal(h.length, 1); assert.equal(h[0].here, 3); assert.equal(h[0].group, "WEB-6-25");
   });
-  await t("админ отмечает любой этаж без ссылки", async () => {
-    const r = await api(ADMIN, "POST", "/api/dorm/check", { floor: 3, marks: [{ student: c._id, status: "sick", note: "медпункт" }] });
+  await t("админ может отметить любую группу", async () => {
+    const r = await api(ADMIN, "POST", "/api/dorm/check", { group: String(g2._id), marks: [{ student: d2._id, status: "sick", note: "медпункт" }] });
     assert.equal(r.status, 200); assert.match(sent.at(-1), /болеют: 1/);
   });
-  await t("новая ссылка отключает старую", async () => {
-    const k = (await api(ADMIN, "GET", "/api/admin/dorm")).data.keepers[0];
-    await api(ADMIN, "PUT", `/api/admin/dorm/keepers/${k.id}`, { newLink: true });
-    assert.equal((await api(null, "GET", `/api/dorm/check?t=${token}`)).status, 403);
-  });
-  await t("напоминание через 30 мин после отбоя о неотмеченных этажах", async () => {
+  await t("отбой: напоминание мастерам; +30 мин: админам неотмеченные группы", async () => {
     await api(ADMIN, "PUT", "/api/admin/dorm/config", { lightsOut: "22:00" });
-    assert.equal(await dorm.remindTick(Date.parse("2026-12-05T22:10:00+06:00")), null); // не время
-    const miss = await dorm.remindTick(Date.parse("2026-12-05T22:30:00+06:00"));
-    assert.deepEqual(miss, [2, 3]);
-    assert.match(sent.at(-1), /не отмечены этажи/); assert.match(sent.at(-1), /2 этаж — Мастер Асан/);
+    assert.equal(await dorm.remindTick(Date.parse("2026-12-05T22:10:00+06:00")), null);
+    const m1 = await dorm.remindTick(Date.parse("2026-12-05T22:00:00+06:00"));
+    assert.deepEqual(m1.groups.sort(), ["WEB-6-25", "АЭк-1-25"]);
+    const toIlim = toCur.find(([gid]) => gid === String(g._id));
+    assert.match(toIlim[1], /группа WEB-6-25, проживает 3/); assert.match(toIlim[1], /https:\/\/x\/dorm\/check/);
+    const m2 = await dorm.remindTick(Date.parse("2026-12-05T22:30:00+06:00"));
+    assert.equal(m2.stage, "admins");
+    assert.match(sent.at(-1), /не отмечены группы/); assert.match(sent.at(-1), /WEB-6-25 — Илим \(3 чел\.\)/);
   });
   console.log(`\nИтог: ${passed} прошло, ${failed} упало`);
   srv.close(); process.exit(failed ? 1 : 0);

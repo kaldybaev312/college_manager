@@ -1,10 +1,10 @@
 // Общежитие: карта этажей и комнат, кто где живёт, вечерняя проверка после отбоя.
 //   Комнаты: номер 2xx → 2 этаж, 3xx → 3 этаж, 4xx → 4 этаж (этаж = первая цифра номера).
-//   Ответственные (мастера/воспитатели) получают личную ссылку на проверку своих этажей — без логина.
-//   Отметка: ✅ на месте, ❌ отсутствует, 🏠 отпущен (домой/по заявлению), 🤒 болеет / в медпункте.
-//   После сохранения админам уходит итог в Telegram; если этаж не отмечен через 30 мин после отбоя — напоминание.
+//   Ответственный за проживающего — мастер (куратор) его группы: в своём кабинете он видит, где живут
+//   его студенты, и после отбоя отмечает их: ✅ на месте, ❌ отсутствует, 🏠 отпущен, 🤒 болеет.
+//   В отбой мастеру приходит напоминание в Telegram, после сохранения админам — итог по группе;
+//   через 30 мин после отбоя админам — список групп, которые не отмечены.
 const path = require("path");
-const crypto = require("crypto");
 const cron = require("node-cron");
 const mongoose = require("mongoose");
 
@@ -14,13 +14,12 @@ const opts = { timestamps: true, versionKey: false };
 
 const DormRoom = model("DormRoom", new Schema({ number: { type: String, unique: true }, floor: { type: Number, index: true }, capacity: { type: Number, default: 4 }, note: String }, opts));
 const DormResident = model("DormResident", new Schema({ student: { type: Schema.Types.ObjectId, unique: true }, room: { type: Schema.Types.ObjectId, index: true }, bed: Number }, opts));
-const DormKeeper = model("DormKeeper", new Schema({ name: String, phone: String, floors: [Number], token: { type: String, index: true } }, opts));
 const DormCheck = model(
   "DormCheck",
   new Schema(
     {
       date: { type: String, index: true }, // дата вечера проверки (ночь после 00:00 относится к предыдущему дню)
-      floor: Number,
+      group: { type: Schema.Types.ObjectId, index: true },
       by: String,
       at: Date,
       marks: [{ student: Schema.Types.ObjectId, status: String, note: String, _id: false }],
@@ -46,24 +45,33 @@ function nightKey(now = Date.now()) {
   return d.toISOString().slice(0, 10);
 }
 
-function create({ Student, Group, notifyAdmins, getSession, publicUrl }) {
+function create({ Student, Group, Curator, notifyAdmins, notifyCurators, getSession, publicUrl }) {
   const cfg = async () => (await DormConfig.findById("cfg").lean()) || { lightsOut: "22:00", floors: [2, 3, 4] };
+  const isStudentGroup = (g) => g && (!g.kind || g.kind === "students");
 
-  // Полная картина: комнаты с жильцами (+ отметка за ночь, если есть)
-  async function snapshot(floors, date) {
-    const q = floors ? { floor: { $in: floors } } : {};
-    const rooms = await DormRoom.find(q).lean();
+  // Мастер (куратор) каждой группы: groupId → ФИО
+  async function mastersMap() {
+    const list = await Curator.find({}).select("fullName username groups").lean();
+    const m = new Map();
+    for (const c of list) for (const g of c.groups || []) if (!m.has(String(g))) m.set(String(g), c.fullName || c.username || "");
+    return m;
+  }
+
+  // Комнаты с жильцами (+ отметки за вечер). groupIds — только эти группы (кабинет мастера).
+  async function snapshot(groupIds, date) {
+    const rooms = await DormRoom.find({}).lean();
     rooms.sort((a, b) => String(a.number).localeCompare(String(b.number), "ru", { numeric: true }));
-    const res = await DormResident.find({ room: { $in: rooms.map((r) => r._id) } }).lean();
-    const studs = await Student.find({ _id: { $in: res.map((r) => r.student) } }).select("fio group").lean();
+    const res = await DormResident.find({}).lean();
+    let studs = await Student.find({ _id: { $in: res.map((r) => r.student) } }).select("fio group").lean();
+    if (groupIds) studs = studs.filter((s) => groupIds.includes(String(s.group)));
     const groups = await Group.find({ _id: { $in: [...new Set(studs.map((s) => String(s.group)))] } }).select("name").lean();
     const gName = new Map(groups.map((g) => [String(g._id), g.name]));
     const sMap = new Map(studs.map((s) => [String(s._id), s]));
-    const checks = date ? await DormCheck.find({ date, ...(floors ? { floor: { $in: floors } } : {}) }).lean() : [];
+    const checks = date ? await DormCheck.find({ date }).lean() : [];
     const mark = new Map();
     for (const c of checks) for (const m of c.marks) mark.set(String(m.student), m);
-    return {
-      rooms: rooms.map((r) => ({
+    const out = rooms
+      .map((r) => ({
         id: String(r._id),
         number: r.number,
         floor: r.floor,
@@ -74,20 +82,28 @@ function create({ Student, Group, notifyAdmins, getSession, publicUrl }) {
           .map((x) => {
             const s = sMap.get(String(x.student));
             const m = mark.get(String(s._id));
-            return { id: String(s._id), fio: s.fio, group: gName.get(String(s.group)) || "", status: m?.status || null, note: m?.note || "" };
+            return { id: String(s._id), fio: s.fio, groupId: String(s.group), group: gName.get(String(s.group)) || "", status: m?.status || null, note: m?.note || "" };
           })
           .sort((a, b) => a.fio.localeCompare(b.fio, "ru")),
-      })),
-      checks: checks.map((c) => ({ floor: c.floor, by: c.by, at: c.at })),
-    };
+      }))
+      .filter((r) => !groupIds || r.residents.length);
+    // Сводка по группам: мастер, сколько живёт, отмечена ли сегодня
+    const masters = await mastersMap();
+    const byGroup = new Map();
+    for (const r of out) for (const s of r.residents) {
+      if (!byGroup.has(s.groupId)) byGroup.set(s.groupId, { id: s.groupId, name: s.group, master: masters.get(s.groupId) || "", count: 0 });
+      byGroup.get(s.groupId).count++;
+    }
+    for (const c of checks) { const g = byGroup.get(String(c.group)); if (g) Object.assign(g, { checkedBy: c.by, checkedAt: c.at }); }
+    const groupList = [...byGroup.values()].sort((a, b) => a.name.localeCompare(b.name, "ru", { numeric: true }));
+    return { rooms: out, groups: groupList };
   }
 
-  // Сводка проверки этажа для Telegram
-  function checkText(floor, by, rows, date) {
+  function checkText(group, by, rows, date) {
     const cnt = { here: 0, absent: 0, leave: 0, sick: 0, none: 0 };
     for (const r of rows) cnt[r.status || "none"]++;
-    const list = (st) => rows.filter((r) => r.status === st).map((r) => `  • ${r.room} — ${r.fio}${r.group ? ` (${r.group})` : ""}${r.note ? ` — ${r.note}` : ""}`);
-    const t = [`🛏 Общежитие, ${floor} этаж — проверка ${date.slice(8)}.${date.slice(5, 7)}`, `Отметил: ${by}`, `✅ на месте: ${cnt.here} из ${rows.length}`];
+    const list = (st) => rows.filter((r) => r.status === st).map((r) => `  • ${r.fio} — комн. ${r.room}${r.note ? ` — ${r.note}` : ""}`);
+    const t = [`🛏 Общежитие, группа ${group} — проверка ${date.slice(8)}.${date.slice(5, 7)}`, `Отметил: ${by}`, `✅ на месте: ${cnt.here} из ${rows.length}`];
     if (cnt.absent) t.push(`❌ отсутствуют: ${cnt.absent}`, ...list("absent"));
     if (cnt.leave) t.push(`🏠 отпущены: ${cnt.leave}`, ...list("leave"));
     if (cnt.sick) t.push(`🤒 болеют: ${cnt.sick}`, ...list("sick"));
@@ -95,9 +111,11 @@ function create({ Student, Group, notifyAdmins, getSession, publicUrl }) {
     return t.join("\n");
   }
 
-  async function saveCheck({ floor, marks, by }) {
+  async function saveCheck({ groupId, marks, by }) {
     const date = nightKey();
-    const snap = await snapshot([floor], null);
+    const g = await Group.findById(groupId).select("name").lean();
+    if (!g) throw new Error("Группа не найдена");
+    const snap = await snapshot([String(g._id)], null);
     const allowed = new Map();
     for (const r of snap.rooms) for (const s of r.residents) allowed.set(s.id, { ...s, room: r.number });
     const clean = [];
@@ -107,55 +125,54 @@ function create({ Student, Group, notifyAdmins, getSession, publicUrl }) {
       clean.push({ student: s.id, status: m.status, note: String(m.note || "").slice(0, 120) });
     }
     if (!clean.length) throw new Error("Нет отметок");
-    await DormCheck.findOneAndUpdate({ date, floor }, { $set: { by, at: new Date(), marks: clean } }, { upsert: true });
+    await DormCheck.findOneAndUpdate({ date, group: g._id }, { $set: { by, at: new Date(), marks: clean } }, { upsert: true });
     const byId = new Map(clean.map((m) => [String(m.student), m]));
     const rows = [...allowed.values()].map((s) => ({ ...s, status: byId.get(s.id)?.status || null, note: byId.get(s.id)?.note || "" }));
-    await notifyAdmins(checkText(floor, by, rows, date)).catch(() => {});
+    await notifyAdmins(checkText(g.name, by, rows, date)).catch(() => {});
     return { date, saved: clean.length, total: allowed.size };
   }
 
-  // Напоминание: этаж с жильцами не отмечен через 30 минут после отбоя
+  // В отбой — напоминание мастерам; через 30 минут — админам список неотмеченных групп
   async function remindTick(now = Date.now()) {
     const c = await cfg();
     const [h, m] = c.lightsOut.split(":").map(Number);
     const local = new Date(now + 6 * 3600e3);
     const cur = local.getUTCHours() * 60 + local.getUTCMinutes();
-    if (cur !== h * 60 + m + 30) return null;
+    const lo = h * 60 + m;
+    if (cur !== lo && cur !== (lo + 30) % 1440) return null;
     const date = nightKey(now);
     const snap = await snapshot(null, date);
-    const done = new Set(snap.checks.map((x) => x.floor));
-    const miss = [...new Set(snap.rooms.filter((r) => r.residents.length).map((r) => r.floor))].filter((f) => !done.has(f)).sort();
-    if (!miss.length) return [];
-    const keepers = await DormKeeper.find({}).lean();
-    const who = (f) => keepers.filter((k) => k.floors.includes(f)).map((k) => k.name).join(", ") || "ответственный не назначен";
-    await notifyAdmins(`⚠️ Общежитие: после отбоя (${c.lightsOut}) не отмечены этажи:\n${miss.map((f) => `  • ${f} этаж — ${who(f)}`).join("\n")}`).catch(() => {});
-    return miss;
+    const miss = snap.groups.filter((g) => !g.checkedAt);
+    if (cur === lo) {
+      for (const g of miss) await notifyCurators(g.id, `🛏 Отбой. Отметьте своих студентов в общежитии — группа ${g.name}, проживает ${g.count}.\n${publicUrl || ""}/dorm/check`).catch(() => {});
+      return { stage: "masters", groups: miss.map((g) => g.name) };
+    }
+    if (miss.length) await notifyAdmins(`⚠️ Общежитие: после отбоя (${c.lightsOut}) не отмечены группы:\n${miss.map((g) => `  • ${g.name} — ${g.master || "мастер не назначен"} (${g.count} чел.)`).join("\n")}`).catch(() => {});
+    return { stage: "admins", groups: miss.map((g) => g.name) };
   }
 
   function schedule() {
-    cron.schedule("* 19-23,0-2 * * *", () => remindTick().catch((e) => console.error("dorm remind:", e.message)), { timezone: "Asia/Bishkek" });
+    cron.schedule("* 18-23,0-2 * * *", () => remindTick().catch((e) => console.error("dorm remind:", e.message)), { timezone: "Asia/Bishkek" });
   }
 
-  function registerRoutes(app, { requireAdmin }) {
+  function registerRoutes(app, { requireAdmin, requireAuth }) {
     const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => res.status(e.status || 400).json({ error: e.message }));
-    const isAdmin = (req) => getSession(req)?.role === "admin";
-    const keeperOf = async (req) => {
-      const t = String(req.query.t || req.headers["x-dorm-token"] || "");
-      if (!/^[a-f0-9]{32}$/.test(t)) return null;
-      return DormKeeper.findOne({ token: t }).lean();
+    // null — админ (все группы), массив — группы мастера
+    const scopeOf = (req) => {
+      const s = getSession(req);
+      if (s?.role === "admin") return null;
+      if (s?.role === "curator") return (s.groupIds || (s.groupId ? [s.groupId] : [])).map(String);
+      return undefined;
     };
-    const link = (k) => `${publicUrl || ""}/dorm/check?t=${k.token}`;
 
     /* ---- страницы ---- */
     app.get("/dorm", requireAdmin, (_req, res) => res.sendFile(path.join(__dirname, "views", "dorm.html")));
-    app.get("/dorm/check", (_req, res) => res.sendFile(path.join(__dirname, "views", "dorm-check.html")));
+    app.get("/dorm/check", requireAuth, (_req, res) => res.sendFile(path.join(__dirname, "views", "dorm-check.html")));
 
     /* ---- админ: карта ---- */
     app.get("/api/admin/dorm", requireAdmin, wrap(async (req, res) => {
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || "")) ? req.query.date : nightKey();
-      const snap = await snapshot(null, date);
-      const keepers = (await DormKeeper.find({}).lean()).map((k) => ({ id: String(k._id), name: k.name, phone: k.phone || "", floors: k.floors, link: link(k) }));
-      res.json({ cfg: await cfg(), date, today: nightKey(), ...snap, keepers, statuses: STATUSES });
+      res.json({ cfg: await cfg(), date, today: nightKey(), statuses: STATUSES, ...(await snapshot(null, date)) });
     }));
 
     app.put("/api/admin/dorm/config", requireAdmin, wrap(async (req, res) => {
@@ -198,12 +215,24 @@ function create({ Student, Group, notifyAdmins, getSession, publicUrl }) {
       res.json({ ok: true });
     }));
 
-    // Поиск студентов для заселения
+    // Группы студентов (для выбора из списка) с мастером
+    app.get("/api/admin/dorm/groups", requireAdmin, wrap(async (_req, res) => {
+      const masters = await mastersMap();
+      const groups = (await Group.find({}).select("name kind").lean()).filter(isStudentGroup);
+      groups.sort((a, b) => String(a.name).localeCompare(String(b.name), "ru", { numeric: true }));
+      res.json(groups.map((g) => ({ id: String(g._id), name: g.name, master: masters.get(String(g._id)) || "" })));
+    }));
+
+    // Студенты: всей группы (group=) или поиск по ФИО (q=), с текущей комнатой
     app.get("/api/admin/dorm/students", requireAdmin, wrap(async (req, res) => {
       const q = String(req.query.q || "").trim();
-      if (q.length < 2) return res.json([]);
-      const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-      const studs = await Student.find({ fio: re }).select("fio group").limit(20).lean();
+      let studs;
+      if (req.query.group) studs = await Student.find({ group: req.query.group }).select("fio group").sort({ fio: 1 }).lean();
+      else {
+        if (q.length < 2) return res.json([]);
+        const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+        studs = await Student.find({ fio: re }).select("fio group").limit(30).lean();
+      }
       const groups = await Group.find({ _id: { $in: studs.map((s) => s.group) } }).select("name kind").lean();
       const gm = new Map(groups.map((g) => [String(g._id), g]));
       const res2 = await DormResident.find({ student: { $in: studs.map((s) => s._id) } }).lean();
@@ -212,24 +241,32 @@ function create({ Student, Group, notifyAdmins, getSession, publicUrl }) {
       const where = new Map(res2.map((r) => [String(r.student), rm.get(String(r.room))]));
       res.json(
         studs
-          .filter((s) => { const g = gm.get(String(s.group)); return !g || !g.kind || g.kind === "students"; })
+          .filter((s) => isStudentGroup(gm.get(String(s.group))))
           .map((s) => ({ id: String(s._id), fio: s.fio, group: gm.get(String(s.group))?.name || "", room: where.get(String(s._id)) || null })),
       );
     }));
 
-    // Заселить / переселить
+    // Заселить / переселить: одного (studentId) или нескольких (studentIds)
     app.post("/api/admin/dorm/residents", requireAdmin, wrap(async (req, res) => {
       const room = await DormRoom.findById(req.body.roomId).lean();
       if (!room) throw new Error("Комната не найдена");
-      const st = await Student.findById(req.body.studentId).select("fio").lean();
-      if (!st) throw new Error("Студент не найден");
-      const cur = await DormResident.findOne({ student: st._id }).lean();
-      if (cur && String(cur.room) === String(room._id)) throw new Error("Уже живёт в этой комнате");
+      const ids = (Array.isArray(req.body.studentIds) ? req.body.studentIds : [req.body.studentId]).filter(Boolean).map(String);
+      if (!ids.length) throw new Error("Выберите студентов");
+      const cur = await DormResident.find({ student: { $in: ids } }).lean();
+      const here = new Set(cur.filter((c) => String(c.room) === String(room._id)).map((c) => String(c.student)));
+      const todo = ids.filter((id) => !here.has(id));
+      if (!todo.length) throw new Error("Уже живут в этой комнате");
       const n = await DormResident.countDocuments({ room: room._id });
-      if (n >= room.capacity) throw new Error(`Комната ${room.number} заполнена (${n} из ${room.capacity})`);
-      if (cur) await DormResident.updateOne({ _id: cur._id }, { $set: { room: room._id } });
-      else await DormResident.create({ student: st._id, room: room._id });
-      res.json({ ok: true, moved: !!cur });
+      if (n + todo.length > room.capacity) throw new Error(`В комнате ${room.number} свободно мест: ${Math.max(0, room.capacity - n)}, выбрано: ${todo.length}`);
+      let moved = 0, added = 0;
+      for (const id of todo) {
+        const st = await Student.findById(id).select("_id").lean();
+        if (!st) continue;
+        const c = cur.find((x) => String(x.student) === id);
+        if (c) { await DormResident.updateOne({ _id: c._id }, { $set: { room: room._id } }); moved++; }
+        else { await DormResident.create({ student: st._id, room: room._id }); added++; }
+      }
+      res.json({ ok: true, added, moved });
     }));
 
     app.delete("/api/admin/dorm/residents/:studentId", requireAdmin, wrap(async (req, res) => {
@@ -237,64 +274,51 @@ function create({ Student, Group, notifyAdmins, getSession, publicUrl }) {
       res.json({ ok: true });
     }));
 
-    // Ответственные
-    app.post("/api/admin/dorm/keepers", requireAdmin, wrap(async (req, res) => {
-      const name = String(req.body.name || "").trim().slice(0, 80);
-      const floors = (Array.isArray(req.body.floors) ? req.body.floors : []).map(Number).filter((f) => f >= 1 && f <= 9);
-      if (!name) throw new Error("Укажите ФИО");
-      if (!floors.length) throw new Error("Выберите этаж");
-      const k = await DormKeeper.create({ name, phone: String(req.body.phone || "").slice(0, 30), floors, token: crypto.randomBytes(16).toString("hex") });
-      res.json({ ok: true, link: link(k) });
-    }));
-    app.put("/api/admin/dorm/keepers/:id", requireAdmin, wrap(async (req, res) => {
-      const set = {};
-      if (req.body.floors) set.floors = req.body.floors.map(Number).filter((f) => f >= 1 && f <= 9);
-      if (req.body.newLink) set.token = crypto.randomBytes(16).toString("hex");
-      await DormKeeper.updateOne({ _id: req.params.id }, { $set: set });
-      res.json({ ok: true });
-    }));
-    app.delete("/api/admin/dorm/keepers/:id", requireAdmin, wrap(async (req, res) => {
-      await DormKeeper.deleteOne({ _id: req.params.id });
-      res.json({ ok: true });
-    }));
-
-    // История проверок за период (для отчёта)
+    // История проверок за период
     app.get("/api/admin/dorm/history", requireAdmin, wrap(async (req, res) => {
       const from = String(req.query.from || ""), to = String(req.query.to || "");
-      const checks = await DormCheck.find({ date: { $gte: from, $lte: to } }).sort({ date: -1, floor: 1 }).lean();
+      const checks = await DormCheck.find({ date: { $gte: from, $lte: to } }).sort({ date: -1 }).lean();
       const ids = [...new Set(checks.flatMap((c) => c.marks.filter((m) => m.status !== "here").map((m) => String(m.student))))];
       const studs = await Student.find({ _id: { $in: ids } }).select("fio").lean();
       const fm = new Map(studs.map((s) => [String(s._id), s.fio]));
+      const groups = await Group.find({ _id: { $in: checks.map((c) => c.group).filter(Boolean) } }).select("name").lean();
+      const gm = new Map(groups.map((g) => [String(g._id), g.name]));
       res.json(
-        checks.map((c) => ({
-          date: c.date, floor: c.floor, by: c.by, at: c.at,
-          total: c.marks.length,
-          here: c.marks.filter((m) => m.status === "here").length,
-          away: c.marks.filter((m) => m.status !== "here").map((m) => ({ fio: fm.get(String(m.student)) || "?", status: m.status, note: m.note || "" })),
-        })),
+        checks
+          .filter((c) => c.group)
+          .map((c) => ({
+            date: c.date, group: gm.get(String(c.group)) || "?", by: c.by, at: c.at,
+            total: c.marks.length,
+            here: c.marks.filter((m) => m.status === "here").length,
+            away: c.marks.filter((m) => m.status !== "here").map((m) => ({ fio: fm.get(String(m.student)) || "?", status: m.status, note: m.note || "" })),
+          }))
+          .sort((a, b) => (a.date === b.date ? a.group.localeCompare(b.group, "ru", { numeric: true }) : a.date < b.date ? 1 : -1)),
       );
     }));
 
-    /* ---- проверка после отбоя (ответственный по ссылке или админ) ---- */
+    /* ---- кабинет мастера: свои студенты в общежитии + отметка после отбоя ---- */
     app.get("/api/dorm/check", wrap(async (req, res) => {
-      const k = await keeperOf(req);
-      if (!k && !isAdmin(req)) return res.status(403).json({ error: "Ссылка недействительна. Попросите новую у администратора." });
+      const scope = scopeOf(req);
+      if (scope === undefined) return res.status(401).json({ error: "Войдите в кабинет" });
       const c = await cfg();
-      const floors = k ? k.floors : c.floors;
       const date = nightKey();
-      res.json({ who: k ? k.name : "Администратор", floors, date, lightsOut: c.lightsOut, statuses: STATUSES, ...(await snapshot(floors, date)) });
+      const s = getSession(req);
+      res.json({ who: s.role === "admin" ? "Администратор" : s.username || "Мастер", isAdmin: scope === null, date, lightsOut: c.lightsOut, statuses: STATUSES, ...(await snapshot(scope, date)) });
     }));
 
     app.post("/api/dorm/check", wrap(async (req, res) => {
-      const k = await keeperOf(req);
-      if (!k && !isAdmin(req)) return res.status(403).json({ error: "Ссылка недействительна" });
-      const floor = Number(req.body.floor);
-      if (k && !k.floors.includes(floor)) return res.status(403).json({ error: "Это не ваш этаж" });
-      res.json({ ok: true, ...(await saveCheck({ floor, marks: req.body.marks, by: k ? k.name : getSession(req)?.username || "Администратор" })) });
+      const scope = scopeOf(req);
+      if (scope === undefined) return res.status(401).json({ error: "Войдите в кабинет" });
+      const groupId = String(req.body.group || "");
+      if (scope && !scope.includes(groupId)) return res.status(403).json({ error: "Это не ваша группа" });
+      const s = getSession(req);
+      let by = s.role === "admin" ? "Администратор" : s.username || "Мастер";
+      if (s.curatorId) { const cur = await Curator.findById(s.curatorId).select("fullName").lean(); if (cur?.fullName) by = cur.fullName; }
+      res.json({ ok: true, ...(await saveCheck({ groupId, marks: req.body.marks, by })) });
     }));
   }
 
   return { registerRoutes, schedule, remindTick, saveCheck, nightKey };
 }
 
-module.exports = { create, nightKey, floorOf, models: { DormRoom, DormResident, DormKeeper, DormCheck, DormConfig } };
+module.exports = { create, nightKey, floorOf, models: { DormRoom, DormResident, DormCheck, DormConfig } };
