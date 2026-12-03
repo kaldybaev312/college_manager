@@ -53,19 +53,35 @@ header p{margin:3px 0 0;color:#c9d6ff;font-size:13px}
 .gh{color:var(--text-2);font-size:13px}
 .rn{flex:none;min-width:40px;text-align:center;font-weight:800;font-size:14px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:4px 6px;font-variant-numeric:tabular-nums}
 .gh b{color:var(--text);font-size:15px}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:12px 0 4px;padding-bottom:2px}
+.tabs button{flex:none;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:999px;padding:7px 12px;font:600 13px 'Golos Text',sans-serif}
+.tabs button[aria-selected="true"]{background:#13285c;border-color:#13285c;color:#fff}
+.hide{display:none!important}
+.nm{cursor:pointer}
+.p.plan .nm small::after{content:" · отпуск по заявлению";color:var(--warn)}
 .empty{color:var(--text-2);text-align:center;padding:30px 10px}
 </style>
 </head>
 <body>
 <header><div class="wrap"><h1>🛏 Мои студенты в общежитии</h1><p id="sub">Загрузка…</p></div></header>
 <div class="wrap">
+  <nav class="tabs" id="tabs">
+    <button data-t="check" aria-selected="true">✔ Отметка</button><button data-t="month">📅 Месяц</button><button data-t="leaves">🏠 Отпуска</button><button data-t="repairs">🔧 Ремонт</button><button data-t="guests">👥 Гости</button>
+  </nav>
+  <div id="pane-month" class="pane hide"><div class="room" id="month-box"></div></div>
+  <div id="pane-leaves" class="pane hide"><div class="room" id="leaves-box"></div></div>
+  <div id="pane-repairs" class="pane hide"><div class="room" id="repairs-box"></div></div>
+  <div id="pane-guests" class="pane hide"><div class="room" id="guests-box"></div></div>
+  <div id="pane-check" class="pane">
   <div class="floors" id="floors"></div>
   <div class="legend">✅ на месте · ❌ нет · 🏠 отпущен · 🤒 болеет</div>
   <div id="msg"></div>
   <div id="rooms"></div>
+  </div>
 </div>
-<div class="bar"><div class="wrap"><div class="cnt" id="cnt"></div><button class="save" id="save">Сохранить</button></div></div>
+<div class="bar" id="bar"><div class="wrap"><div class="cnt" id="cnt"></div><button class="save" id="save">Сохранить</button></div></div>
 
+<script src="/dorm-ui.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -84,7 +100,12 @@ async function load() {
   if (!r.ok) { $("sub").textContent = ""; msg(esc(d.error || "Ошибка") + (r.status === 401 ? ' — <a href="/login">войти</a>' : ""), "err"); $("save").disabled = true; return; }
   D = d;
   $("sub").textContent = `Проверка после отбоя · вечер ${d.date.slice(8)}.${d.date.slice(5, 7)} · отбой ${d.lightsOut}`;
-  for (const r of d.rooms) for (const s of r.residents) if (s.status) marks.set(s.id, { status: s.status, note: s.note });
+  marks.clear();
+  for (const r of d.rooms) for (const s of r.residents) {
+    if (s.status) marks.set(s.id, { status: s.status, note: s.note });
+    else if (s.leave) marks.set(s.id, { status: "leave", note: `отпуск до ${s.leave.to.slice(8)}.${s.leave.to.slice(5, 7)}${s.leave.reason ? ": " + s.leave.reason : ""}`, plan: true });
+  }
+  DormUI.setData({ rooms: d.rooms, onChange: load });
   group = d.groups[0]?.id || null;
   $("floors").innerHTML = d.groups.length > 1 ? d.groups.map((g) => `<button data-g="${g.id}">${esc(g.name)} · ${g.count}</button>`).join("") : "";
   $("floors").querySelectorAll("button").forEach((b) => (b.onclick = () => { group = b.dataset.g; render(); }));
@@ -99,11 +120,12 @@ function render() {
   if (g?.checkedAt) msg(`✔ Группа уже отмечена в ${new Date(g.checkedAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bishkek" })} (${esc(g.checkedBy)}). Можно исправить и сохранить снова.`, "ok");
   else if (!$("msg").innerHTML.includes("Сохранено")) msg("");
   $("rooms").innerHTML = ppl.length ? `<div class="room"><div class="rh"><span class="gh"><b>${esc(g.name)}</b> · проживает ${ppl.length}</span><button class="all" id="all">✅ Все на месте</button></div>
-    ${ppl.map((s) => { const m = marks.get(s.id); return `<div class="p" data-s="${s.id}"><div class="pr"><span class="rn">${esc(s.room)}</span><div class="nm">${esc(s.fio.split(" ").slice(0, 2).join(" "))}<small>${esc(s.fio.split(" ").slice(2).join(" "))}</small></div>
+    ${ppl.map((s) => { const m = marks.get(s.id); return `<div class="p ${m?.plan ? "plan" : ""}" data-s="${s.id}"><div class="pr"><span class="rn">${esc(s.room)}</span><div class="nm" data-card="${s.id}">${esc(s.fio.split(" ").slice(0, 2).join(" "))}<small>${esc(s.fio.split(" ").slice(2).join(" "))}</small></div>
       <div class="seg">${ORDER.map((st) => `<button class="${st} ${m?.status === st ? "on" : ""}" data-st="${st}" title="${SHORT[st]}" aria-label="${SHORT[st]}">${D.statuses[st].icon}</button>`).join("")}</div></div>
       ${m && m.status !== "here" ? `<input placeholder="Комментарий: где, кто отпустил…" value="${esc(m.note || "")}">` : ""}</div>`; }).join("")}</div>
-    <p class="gh" style="text-align:center">Сначала отметьте тех, кого нет, затем «Все на месте» — остальные станут ✅.</p>`
+    <p class="gh" style="text-align:center">Сначала отметьте тех, кого нет, затем «Все на месте» — остальные станут ✅. Нажмите на имя — карточка с телефонами.</p>`
     : `<div class="empty">Ваши студенты пока не заселены в общежитие. Заселяет администратор.</div>`;
+  $("rooms").querySelectorAll("[data-card]").forEach((n) => (n.onclick = () => DormUI.openCard(n.dataset.card)));
   $("rooms").querySelectorAll(".p").forEach((p) => {
     p.querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => { const cur = marks.get(p.dataset.s) || {}; marks.set(p.dataset.s, { status: b.dataset.st, note: b.dataset.st === "here" ? "" : cur.note || "" }); saveDraft(); render(); }));
     const inp = p.querySelector("input");
@@ -142,6 +164,16 @@ $("save").onclick = async () => {
   window.scrollTo({ top: 0, behavior: "smooth" });
   msg(`✔ Сохранено: ${d.saved} из ${d.total}. Итог отправлен администратору.`, "ok");
 };
+document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach((x) => x.setAttribute("aria-selected", x === b));
+  const t = b.dataset.t;
+  ["check", "month", "leaves", "repairs", "guests"].forEach((x) => $("pane-" + x).classList.toggle("hide", x !== t));
+  $("bar").classList.toggle("hide", t !== "check");
+  if (t === "month") DormUI.renderMonth($("month-box"));
+  if (t === "leaves") DormUI.renderLeaves($("leaves-box"));
+  if (t === "repairs") DormUI.renderRepairs($("repairs-box"), { isAdmin: D?.isAdmin });
+  if (t === "guests") DormUI.renderGuests($("guests-box"));
+}));
 load();
 </script>
 </body>

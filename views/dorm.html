@@ -56,7 +56,16 @@ input[type=text],input[type=date],input[type=time],input[type=number],select{bor
 .room .occ{font-size:12px;font-weight:700;color:var(--text-2);font-variant-numeric:tabular-nums}
 .res{display:flex;gap:6px;align-items:flex-start;padding:3px 0;font-size:13px;line-height:1.25}
 .res .st{width:18px;flex:none;text-align:center}
-.res .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.res .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.res .nm:hover{color:var(--accent)}
+.res.plan .st{opacity:.55}
+.room.heat1{background:color-mix(in srgb,var(--bad) 8%,var(--surface))}.room.heat2{background:color-mix(in srgb,var(--bad) 18%,var(--surface))}.room.heat3{background:color-mix(in srgb,var(--bad) 30%,var(--surface))}
+.room .hb{font-size:11px;font-weight:800;color:var(--bad)}
+.duty{font-size:12px;background:var(--warn-bg);color:var(--warn);border-radius:999px;padding:2px 9px;font-weight:700}
+.room.isduty .num::after{content:" 🧹";font-size:14px}
+.badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:var(--bad);color:#fff;font-size:11px;line-height:18px;text-align:center;margin-left:4px}
+.tb{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.tgl{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:6px 10px;cursor:pointer;font-weight:600}
 .res small{display:block;color:var(--muted);font-size:11px}
 .res.absent .nm{color:var(--bad);font-weight:700}
 .bed{color:var(--muted);font-size:12px;padding:3px 0 3px 24px}
@@ -82,22 +91,35 @@ th{font-size:12px;color:var(--text-2);font-weight:700}
 <body>
 <header class="top"><div class="wrap">
   <div><h1>🛏 Общежитие</h1><p id="sub">Карта комнат и проверка после отбоя</p></div>
-  <div class="acts"><a class="primary" href="/dorm/check" target="_blank">✔ Провести проверку</a><a href="/">← Админка</a></div>
+  <div class="acts"><a class="primary" href="/dorm/check" target="_blank">✔ Провести проверку</a><a href="/dorm/evac" target="_blank">🚨 Кто не в здании</a><a href="/">← Админка</a></div>
 </div></header>
 <div class="wrap">
   <div class="kpis" id="kpis"></div>
   <div class="tabs" role="tablist">
     <button data-tab="map" aria-selected="true">Карта</button>
+    <button data-tab="month">Месяц</button>
+    <button data-tab="leaves">Отпуска</button>
+    <button data-tab="order">Порядок и дежурства</button>
+    <button data-tab="repairs">Ремонт <span id="rep-badge"></span></button>
+    <button data-tab="guests">Гости</button>
     <button data-tab="hist">История проверок</button>
-    <button data-tab="set">Комнаты и отбой</button>
+    <button data-tab="set">Комнаты, очередь, отбой</button>
   </div>
 
   <section id="tab-map">
-    <div class="row" style="margin-bottom:10px"><label class="hint" style="margin:0">Вечер: <input type="date" id="date"></label>
-      <span class="hint" style="margin:0">Нажмите на комнату, чтобы заселить или выселить.</span></div>
+    <div class="tb"><label class="hint" style="margin:0">Вечер: <input type="date" id="date"></label>
+      <label class="tgl"><input type="checkbox" id="heat"> 🔥 Тепловая карта (отсутствия за месяц)</label>
+      <label class="tgl"><input type="checkbox" id="freeonly"> Только со свободными местами</label>
+      <span class="hint" style="margin:0">Комната — заселить/выселить, имя — карточка студента.</span></div>
     <div class="card" id="gcard"><h2>Отметка по группам</h2><p class="hint">За проживающих отвечает мастер их группы: он видит своих студентов в кабинете и отмечает их после отбоя.</p><div id="gtable"></div></div>
     <div id="floors"></div>
   </section>
+
+  <section id="tab-month" class="hide"><div class="card" id="month-box"></div></section>
+  <section id="tab-leaves" class="hide"><div class="card"><h2>Отпуска домой</h2><div id="leaves-box"></div></div></section>
+  <section id="tab-order" class="hide"><div class="card"><h2>Порядок в комнатах</h2><p class="hint">Оценка комнаты от 1 до 5 при обходе. Дежурная комната на каждом этаже меняется каждый день по очереди.</p><div id="order-box"></div></div></section>
+  <section id="tab-repairs" class="hide"><div class="card"><h2>Заявки на ремонт</h2><div id="repairs-box"></div></div></section>
+  <section id="tab-guests" class="hide"><div class="card"><h2>Журнал гостей</h2><div id="guests-box"></div></div></section>
 
   <section id="tab-hist" class="hide">
     <div class="card">
@@ -111,6 +133,12 @@ th{font-size:12px;color:var(--text-2);font-weight:700}
       <h2>Время отбоя</h2>
       <p class="hint">В отбой мастерам придёт напоминание в Telegram; через 30 минут администратору — список групп, которые не отмечены.</p>
       <div class="row"><input type="time" id="lo"><button class="btn" id="lo-save">Сохранить</button></div>
+    </div>
+    <div class="card">
+      <h2>Очередь на заселение</h2>
+      <p class="hint">Кто ждёт место. При заселении выберите в окне комнаты «⏳ Очередь» — после заселения студент сам уйдёт из очереди.</p>
+      <div class="row"><input type="text" id="w-q" placeholder="Поиск студента по ФИО…" style="flex:1 1 220px"><input type="text" id="w-note" placeholder="заметка (откуда, срочно…)" style="flex:1 1 200px"></div>
+      <div class="sr" id="w-sr"></div><div id="wait" style="margin-top:8px"></div>
     </div>
     <div class="card">
       <h2>Добавить комнаты</h2>
@@ -136,6 +164,7 @@ th{font-size:12px;color:var(--text-2);font-weight:700}
 </div></div>
 <div class="toast" id="toast"></div>
 
+<script src="/dorm-ui.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -152,13 +181,21 @@ let S = null, openRoom = null;
 
 document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-selected", x === b));
-  ["map", "hist", "set"].forEach((t) => $("tab-" + t).classList.toggle("hide", t !== b.dataset.tab));
-  if (b.dataset.tab === "hist") loadHist();
+  const tab = b.dataset.tab;
+  ["map", "month", "leaves", "order", "repairs", "guests", "hist", "set"].forEach((t) => $("tab-" + t).classList.toggle("hide", t !== tab));
+  if (tab === "hist") loadHist();
+  if (tab === "month") DormUI.renderMonth($("month-box"), { groups: S.groups.map((g) => ({ id: g.id, name: g.name })) });
+  if (tab === "leaves") DormUI.renderLeaves($("leaves-box"));
+  if (tab === "order") DormUI.renderOrder($("order-box"), { duty: S.duty });
+  if (tab === "repairs") DormUI.renderRepairs($("repairs-box"), { isAdmin: true });
+  if (tab === "guests") DormUI.renderGuests($("guests-box"));
+  if (tab === "set") loadWait();
 }));
 
 async function load() {
   S = await api("/api/admin/dorm" + ($("date").value ? `?date=${$("date").value}` : ""));
   if (!$("date").value) $("date").value = S.date;
+  DormUI.setData({ rooms: S.rooms, onChange: () => load() });
   render();
   if (openRoom) showRoom(openRoom);
 }
@@ -167,26 +204,30 @@ function render() {
   const all = S.rooms.flatMap((r) => r.residents);
   const cap = S.rooms.reduce((a, r) => a + r.capacity, 0);
   const cnt = (st) => all.filter((r) => r.status === st).length;
-  const none = all.filter((r) => !r.status).length;
+  const none = all.filter((r) => !r.status && !r.leave).length;
+  $("rep-badge").innerHTML = S.openRepairs ? `<span class="badge">${S.openRepairs}</span>` : "";
   $("sub").textContent = `Отбой ${S.cfg.lightsOut} · вечер ${ddmm(S.date)}${S.date === S.today ? " (сегодня)" : ""}`;
   $("kpis").innerHTML = [
     ["", all.length, `проживает · мест ${cap}`],
     ["", Math.max(0, cap - all.length), "свободных мест"],
     ["good", cnt("here"), "на месте"],
     ["bad", cnt("absent"), "отсутствуют"],
-    ["warn", cnt("leave") + cnt("sick"), "отпущены / болеют"],
+    ["warn", cnt("leave") + cnt("sick") + all.filter((r) => !r.status && r.leave).length, "отпущены / болеют"],
     ["", none, "не отмечены"],
   ].map(([c, v, l]) => `<div class="kpi ${c}"><b>${v}</b><span>${l}</span></div>`).join("");
 
   const floors = [...new Set([...(S.cfg.floors || []), ...S.rooms.map((r) => r.floor)])].sort();
   $("floors").innerHTML = floors.map((f) => {
-    const rooms = S.rooms.filter((r) => r.floor === f);
+    let rooms = S.rooms.filter((r) => r.floor === f);
+    const allRooms = rooms;
+    if ($("freeonly").checked) rooms = rooms.filter((r) => r.residents.length < r.capacity);
     const res = rooms.flatMap((r) => r.residents);
     return `<div class="floor"><div class="floor-head"><h2>${f} этаж</h2>
-      <span class="meta">${rooms.length} комн. · ${res.length} из ${rooms.reduce((a, r) => a + r.capacity, 0)} мест</span></div>
+      <span class="meta">${allRooms.length} комн. · ${allRooms.flatMap((r) => r.residents).length} из ${allRooms.reduce((a, r) => a + r.capacity, 0)} мест · свободно ${allRooms.reduce((a, r) => a + Math.max(0, r.capacity - r.residents.length), 0)}</span>${S.duty[f] ? `<span class="duty">🧹 дежурит ${esc(S.duty[f])}</span>` : ""}</div>
       ${rooms.length ? `<div class="rooms">${rooms.map(roomCard).join("")}</div>` : `<p class="hint">Комнат пока нет — добавьте во вкладке «Комнаты и ответственные».</p>`}</div>`;
   }).join("");
   document.querySelectorAll(".room").forEach((el) => (el.onclick = () => showRoom(el.dataset.id)));
+  document.querySelectorAll(".room .nm[data-sid]").forEach((el) => (el.onclick = (e) => { e.stopPropagation(); DormUI.openCard(el.dataset.sid); }));
 
   $("lo").value = S.cfg.lightsOut;
   $("gtable").innerHTML = S.groups.length ? `<table><thead><tr><th>Группа</th><th>Мастер</th><th>Проживает</th><th>Отметка ${ddmm(S.date)}</th></tr></thead><tbody>${S.groups.map((g) => `<tr><td><b>${esc(g.name)}</b></td><td>${esc(g.master || "—")}</td><td>${g.count}</td>
@@ -194,11 +235,12 @@ function render() {
 }
 
 function roomCard(r) {
-  const icon = (st) => (st ? S.statuses[st].icon : "");
   const free = Math.max(0, r.capacity - r.residents.length);
-  const cls = r.residents.length >= r.capacity ? "full" : r.residents.length ? "" : "empty";
-  return `<div class="room ${cls}" data-id="${r.id}"><div class="rh"><span class="num">${esc(r.number)}</span><span class="occ">${r.residents.length}/${r.capacity}</span></div>
-    ${r.residents.map((s) => `<div class="res ${s.status === "absent" ? "absent" : ""}"><span class="st">${icon(s.status) || "·"}</span><span class="nm" title="${esc(s.fio)}">${esc(s.fio.split(" ").slice(0, 2).join(" "))}<small>${esc(s.group)}${s.note ? " · " + esc(s.note) : ""}</small></span></div>`).join("")}
+  const heat = $("heat").checked && r.monthAbs ? ` heat${Math.min(3, r.monthAbs >= 6 ? 3 : r.monthAbs >= 3 ? 2 : 1)}` : "";
+  const cls = (r.residents.length >= r.capacity ? "full" : r.residents.length ? "" : "empty") + heat + (S.duty[r.floor] === r.number ? " isduty" : "");
+  return `<div class="room ${cls}" data-id="${r.id}"><div class="rh"><span class="num">${esc(r.number)}</span><span class="occ">${$("heat").checked && r.monthAbs ? `<span class="hb">❌${r.monthAbs}</span> ` : ""}${r.residents.length}/${r.capacity}</span></div>
+    ${r.residents.map((s) => { const plan = !s.status && s.leave; const ic = s.status ? S.statuses[s.status].icon : plan ? "🏠" : "·";
+      return `<div class="res ${s.status === "absent" ? "absent" : ""} ${plan ? "plan" : ""}"><span class="st">${ic}</span><span class="nm" data-sid="${s.id}" title="${esc(s.fio)}">${esc(s.fio.split(" ").slice(0, 2).join(" "))}<small>${esc(s.group)}${s.note ? " · " + esc(s.note) : plan ? ` · отпуск до ${s.leave.to.slice(8)}.${s.leave.to.slice(5, 7)}` : ""}</small></span></div>`; }).join("")}
     ${free ? `<div class="bed">＋ свободно: ${free}</div>` : ""}${r.note ? `<div class="note">${esc(r.note)}</div>` : ""}</div>`;
 }
 
@@ -222,33 +264,49 @@ let GROUPS = null;
 async function loadGroups() {
   if (!GROUPS) GROUPS = await api("/api/admin/dorm/groups");
   const cur = $("rm-g").value;
-  $("rm-g").innerHTML = `<option value="">— выберите группу —</option>` + GROUPS.map((g) => `<option value="${g.id}">${esc(g.name)}${g.master ? ` — ${esc(g.master)}` : ""}</option>`).join("");
+  $("rm-g").innerHTML = `<option value="">— выберите группу —</option><option value="queue">⏳ Очередь на заселение</option>` + GROUPS.map((g) => `<option value="${g.id}">${esc(g.name)}${g.master ? ` — ${esc(g.master)}` : ""}</option>`).join("");
   $("rm-g").value = cur;
-  if (cur) showList(`/api/admin/dorm/students?group=${cur}`);
+  if (cur) showList(cur === "queue" ? "/api/admin/dorm/wait" : `/api/admin/dorm/students?group=${cur}`);
 }
 function free() { const r = S.rooms.find((x) => x.id === openRoom); return r ? Math.max(0, r.capacity - r.residents.length) : 0; }
 async function showList(url) {
   const list = await api(url);
   const room = S.rooms.find((x) => x.id === openRoom);
   $("rm-sr").innerHTML = list.map((s) => { const inThis = room && s.room === room.number;
-    return `<label class="${inThis ? "dis" : ""}"><input type="checkbox" value="${s.id}" ${inThis ? "disabled checked" : ""}><span>${esc(s.fio)} <small class="hint">${esc(s.group)}</small></span>
-      <small class="hint">${inThis ? "живёт здесь" : s.room ? `живёт в ${esc(s.room)}` : ""}</small></label>`; }).join("") || `<p class="hint">Не найдено</p>`;
+    return `<label class="${inThis ? "dis" : ""}"><input type="checkbox" value="${s.student || s.id}" ${inThis ? "disabled checked" : ""}><span>${esc(s.fio)} <small class="hint">${esc(s.group)}</small></span>
+      <small class="hint">${inThis ? "живёт здесь" : s.room ? `живёт в ${esc(s.room)}` : s.note ? esc(s.note) : ""}</small></label>`; }).join("") || `<p class="hint">Не найдено</p>`;
   $("rm-pick").classList.toggle("hide", !list.length);
   const upd = () => { const n = $("rm-sr").querySelectorAll("input:checked:not(:disabled)").length; $("rm-cnt").textContent = `Выбрано ${n} · свободно мест ${free()}`; $("rm-in").disabled = !n || n > free(); };
   $("rm-sr").querySelectorAll("input").forEach((x) => (x.onchange = upd));
   upd();
 }
-$("rm-g").onchange = () => { $("rm-q").value = ""; if ($("rm-g").value) showList(`/api/admin/dorm/students?group=${$("rm-g").value}`); else { $("rm-sr").innerHTML = ""; $("rm-pick").classList.add("hide"); } };
+$("rm-g").onchange = () => { $("rm-q").value = ""; if ($("rm-g").value) showList($("rm-g").value === "queue" ? "/api/admin/dorm/wait" : `/api/admin/dorm/students?group=${$("rm-g").value}`); else { $("rm-sr").innerHTML = ""; $("rm-pick").classList.add("hide"); } };
 let qT;
 $("rm-q").oninput = () => { clearTimeout(qT); qT = setTimeout(() => { if ($("rm-q").value.trim().length < 2) return; $("rm-g").value = ""; showList(`/api/admin/dorm/students?q=${encodeURIComponent($("rm-q").value)}`); }, 250); };
 $("rm-in").onclick = async () => {
   const ids = [...$("rm-sr").querySelectorAll("input:checked:not(:disabled)")].map((x) => x.value);
-  try { const d = await api("/api/admin/dorm/residents", { method: "POST", body: { studentIds: ids, roomId: openRoom } }); toast(`Заселено: ${d.added}${d.moved ? `, переселено: ${d.moved}` : ""}`); await load(); if ($("rm-g").value) showList(`/api/admin/dorm/students?group=${$("rm-g").value}`); } catch (e) { toast(e.message, true); }
+  try { const d = await api("/api/admin/dorm/residents", { method: "POST", body: { studentIds: ids, roomId: openRoom } }); toast(`Заселено: ${d.added}${d.moved ? `, переселено: ${d.moved}` : ""}`); await load(); } catch (e) { toast(e.message, true); }
 };
 $("rm-cap").onchange = async () => { await api(`/api/admin/dorm/rooms/${openRoom}`, { method: "PUT", body: { capacity: $("rm-cap").value } }); load(); };
 $("rm-del").onclick = async () => { if (!confirm("Удалить комнату?")) return; try { await api(`/api/admin/dorm/rooms/${openRoom}`, { method: "DELETE" }); closeRoom(); load(); } catch (e) { toast(e.message, true); } };
 
 $("date").onchange = load;
+$("heat").onchange = render;
+$("freeonly").onchange = render;
+
+/* ---- очередь на заселение ---- */
+async function loadWait() {
+  const list = await api("/api/admin/dorm/wait");
+  $("wait").innerHTML = list.map((w, i) => `<div class="list-item"><span>${i + 1}. <b>${esc(w.fio)}</b> <small class="hint">${esc(w.group)}${w.note ? " · " + esc(w.note) : ""} · с ${new Date(w.at).toLocaleDateString("ru-RU")}</small></span><button class="btn danger sm" data-wd="${w.id}">✕</button></div>`).join("") || `<p class="hint">Очередь пуста.</p>`;
+  $("wait").querySelectorAll("[data-wd]").forEach((b) => (b.onclick = async () => { await api(`/api/admin/dorm/wait/${b.dataset.wd}`, { method: "DELETE" }); loadWait(); }));
+}
+let wT;
+$("w-q").oninput = () => { clearTimeout(wT); wT = setTimeout(async () => {
+  if ($("w-q").value.trim().length < 2) return ($("w-sr").innerHTML = "");
+  const list = await api(`/api/admin/dorm/students?q=${encodeURIComponent($("w-q").value)}`);
+  $("w-sr").innerHTML = list.map((s) => `<div class="list-item"><span>${esc(s.fio)} <small class="hint">${esc(s.group)}${s.room ? " · живёт в " + esc(s.room) : ""}</small></span>${s.room ? "" : `<button class="btn sm" data-wa="${s.id}">В очередь</button>`}</div>`).join("") || `<p class="hint">Не найдено</p>`;
+  $("w-sr").querySelectorAll("[data-wa]").forEach((b) => (b.onclick = async () => { try { await api("/api/admin/dorm/wait", { method: "POST", body: { student: b.dataset.wa, note: $("w-note").value } }); $("w-q").value = ""; $("w-note").value = ""; $("w-sr").innerHTML = ""; toast("Добавлен в очередь"); loadWait(); } catch (e) { toast(e.message, true); } }));
+}, 250); };
 $("lo-save").onclick = async () => { try { await api("/api/admin/dorm/config", { method: "PUT", body: { lightsOut: $("lo").value } }); toast("Сохранено"); load(); } catch (e) { toast(e.message, true); } };
 $("r-add").onclick = async () => {
   const a = $("r-from").value, b = $("r-to").value || a;

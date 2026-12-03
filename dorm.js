@@ -4,6 +4,7 @@
 //   его студенты, и после отбоя отмечает их: ✅ на месте, ❌ отсутствует, 🏠 отпущен, 🤒 болеет.
 //   В отбой мастеру приходит напоминание в Telegram, после сохранения админам — итог по группе;
 //   через 30 мин после отбоя админам — список групп, которые не отмечены.
+//   Карточки, отпуска, месяц, родители по ИНН, порядок, ремонт, гости, очередь — в dorm-extra.js.
 const path = require("path");
 const cron = require("node-cron");
 const mongoose = require("mongoose");
@@ -13,7 +14,10 @@ const model = (name, schema) => mongoose.models[name] || mongoose.model(name, sc
 const opts = { timestamps: true, versionKey: false };
 
 const DormRoom = model("DormRoom", new Schema({ number: { type: String, unique: true }, floor: { type: Number, index: true }, capacity: { type: Number, default: 4 }, note: String }, opts));
-const DormResident = model("DormResident", new Schema({ student: { type: Schema.Types.ObjectId, unique: true }, room: { type: Schema.Types.ObjectId, index: true }, bed: Number }, opts));
+const DormResident = model(
+  "DormResident",
+  new Schema({ student: { type: Schema.Types.ObjectId, unique: true }, room: { type: Schema.Types.ObjectId, index: true }, bed: Number, phone: String, parentPhone: String, hometown: String, since: String, note: String }, opts),
+);
 const DormCheck = model(
   "DormCheck",
   new Schema(
@@ -23,10 +27,17 @@ const DormCheck = model(
       by: String,
       at: Date,
       marks: [{ student: Schema.Types.ObjectId, status: String, note: String, _id: false }],
+      alerted: [Schema.Types.ObjectId], // кому уже ушло предупреждение о повторном отсутствии
+      parentsNotified: [Schema.Types.ObjectId], // чьим родителям уже ушло уведомление
     },
     opts,
   ),
 );
+const DormLeave = model("DormLeave", new Schema({ student: { type: Schema.Types.ObjectId, index: true }, from: String, to: String, reason: String, by: String }, opts));
+const DormInspection = model("DormInspection", new Schema({ room: { type: Schema.Types.ObjectId, index: true }, date: { type: String, index: true }, score: Number, note: String, by: String }, opts));
+const DormRepair = model("DormRepair", new Schema({ room: Schema.Types.ObjectId, text: String, status: { type: String, default: "open", index: true }, by: String, doneAt: Date, doneBy: String }, opts));
+const DormGuest = model("DormGuest", new Schema({ date: { type: String, index: true }, guest: String, student: Schema.Types.ObjectId, toText: String, purpose: String, leftAt: Date, by: String }, opts));
+const DormWait = model("DormWait", new Schema({ student: { type: Schema.Types.ObjectId, unique: true }, note: String }, opts));
 const DormConfig = model("DormConfig", new Schema({ _id: String, lightsOut: { type: String, default: "22:00" }, floors: { type: [Number], default: [2, 3, 4] } }, { versionKey: false }));
 
 const STATUSES = {
@@ -45,7 +56,9 @@ function nightKey(now = Date.now()) {
   return d.toISOString().slice(0, 10);
 }
 
-function create({ Student, Group, Curator, notifyAdmins, notifyCurators, getSession, publicUrl }) {
+const MODELS = { DormRoom, DormResident, DormCheck, DormConfig, DormLeave, DormInspection, DormRepair, DormGuest, DormWait };
+
+function create({ Student, Group, Curator, notifyAdmins, notifyCurators, notifyParents, getSession, publicUrl }) {
   const cfg = async () => (await DormConfig.findById("cfg").lean()) || { lightsOut: "22:00", floors: [2, 3, 4] };
   const isStudentGroup = (g) => g && (!g.kind || g.kind === "students");
 
@@ -56,6 +69,8 @@ function create({ Student, Group, Curator, notifyAdmins, notifyCurators, getSess
     for (const c of list) for (const g of c.groups || []) if (!m.has(String(g))) m.set(String(g), c.fullName || c.username || "");
     return m;
   }
+  const extra = require("./dorm-extra")({ models: MODELS, Student, Group, Curator, STATUSES, nightKey, notifyAdmins, notifyCurators, notifyParents, getSession, publicUrl, mastersMap });
+  const { md1 } = extra;
 
   // Комнаты с жильцами (+ отметки за вечер). groupIds — только эти группы (кабинет мастера).
   async function snapshot(groupIds, date) {
@@ -102,8 +117,8 @@ function create({ Student, Group, Curator, notifyAdmins, notifyCurators, getSess
   function checkText(group, by, rows, date) {
     const cnt = { here: 0, absent: 0, leave: 0, sick: 0, none: 0 };
     for (const r of rows) cnt[r.status || "none"]++;
-    const list = (st) => rows.filter((r) => r.status === st).map((r) => `  • ${r.fio} — комн. ${r.room}${r.note ? ` — ${r.note}` : ""}`);
-    const t = [`🛏 Общежитие, группа ${group} — проверка ${date.slice(8)}.${date.slice(5, 7)}`, `Отметил: ${by}`, `✅ на месте: ${cnt.here} из ${rows.length}`];
+    const list = (st) => rows.filter((r) => r.status === st).map((r) => `  • ${md1(r.fio)} — комн. ${md1(r.room)}${r.note ? ` — ${md1(r.note)}` : ""}`);
+    const t = [`🛏 Общежитие, группа ${md1(group)} — проверка ${date.slice(8)}.${date.slice(5, 7)}`, `Отметил: ${md1(by)}`, `✅ на месте: ${cnt.here} из ${rows.length}`];
     if (cnt.absent) t.push(`❌ отсутствуют: ${cnt.absent}`, ...list("absent"));
     if (cnt.leave) t.push(`🏠 отпущены: ${cnt.leave}`, ...list("leave"));
     if (cnt.sick) t.push(`🤒 болеют: ${cnt.sick}`, ...list("sick"));
@@ -129,7 +144,8 @@ function create({ Student, Group, Curator, notifyAdmins, notifyCurators, getSess
     const byId = new Map(clean.map((m) => [String(m.student), m]));
     const rows = [...allowed.values()].map((s) => ({ ...s, status: byId.get(s.id)?.status || null, note: byId.get(s.id)?.note || "" }));
     await notifyAdmins(checkText(g.name, by, rows, date)).catch(() => {});
-    return { date, saved: clean.length, total: allowed.size };
+    const after = await extra.afterCheck({ date, group: g, rows }).catch((e) => (console.error("dorm afterCheck:", e.message), {}));
+    return { date, saved: clean.length, total: allowed.size, ...after };
   }
 
   // В отбой — напоминание мастерам; через 30 минут — админам список неотмеченных групп
@@ -144,10 +160,10 @@ function create({ Student, Group, Curator, notifyAdmins, notifyCurators, getSess
     const snap = await snapshot(null, date);
     const miss = snap.groups.filter((g) => !g.checkedAt);
     if (cur === lo) {
-      for (const g of miss) await notifyCurators(g.id, `🛏 Отбой. Отметьте своих студентов в общежитии — группа ${g.name}, проживает ${g.count}.\n${publicUrl || ""}/dorm/check`).catch(() => {});
+      for (const g of miss) await notifyCurators(g.id, `🛏 Отбой. Отметьте своих студентов в общежитии — группа ${md1(g.name)}, проживает ${g.count}.\n${publicUrl || ""}/dorm/check`).catch(() => {});
       return { stage: "masters", groups: miss.map((g) => g.name) };
     }
-    if (miss.length) await notifyAdmins(`⚠️ Общежитие: после отбоя (${c.lightsOut}) не отмечены группы:\n${miss.map((g) => `  • ${g.name} — ${g.master || "мастер не назначен"} (${g.count} чел.)`).join("\n")}`).catch(() => {});
+    if (miss.length) await notifyAdmins(`⚠️ Общежитие: после отбоя (${c.lightsOut}) не отмечены группы:\n${miss.map((g) => `  • ${md1(g.name)} — ${md1(g.master || "мастер не назначен")} (${g.count} чел.)`).join("\n")}`).catch(() => {});
     return { stage: "admins", groups: miss.map((g) => g.name) };
   }
 
@@ -168,11 +184,12 @@ function create({ Student, Group, Curator, notifyAdmins, notifyCurators, getSess
     /* ---- страницы ---- */
     app.get("/dorm", requireAdmin, (_req, res) => res.sendFile(path.join(__dirname, "views", "dorm.html")));
     app.get("/dorm/check", requireAuth, (_req, res) => res.sendFile(path.join(__dirname, "views", "dorm-check.html")));
+    extra.registerRoutes(app, { requireAdmin, requireAuth });
 
     /* ---- админ: карта ---- */
     app.get("/api/admin/dorm", requireAdmin, wrap(async (req, res) => {
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || "")) ? req.query.date : nightKey();
-      res.json({ cfg: await cfg(), date, today: nightKey(), statuses: STATUSES, ...(await snapshot(null, date)) });
+      res.json({ cfg: await cfg(), date, today: nightKey(), statuses: STATUSES, ...(await extra.enrich(await snapshot(null, date), date)) });
     }));
 
     app.put("/api/admin/dorm/config", requireAdmin, wrap(async (req, res) => {
@@ -266,6 +283,7 @@ function create({ Student, Group, Curator, notifyAdmins, notifyCurators, getSess
         if (c) { await DormResident.updateOne({ _id: c._id }, { $set: { room: room._id } }); moved++; }
         else { await DormResident.create({ student: st._id, room: room._id }); added++; }
       }
+      await DormWait.deleteMany({ student: { $in: todo } }); // заселён — убираем из очереди
       res.json({ ok: true, added, moved });
     }));
 
@@ -303,7 +321,7 @@ function create({ Student, Group, Curator, notifyAdmins, notifyCurators, getSess
       const c = await cfg();
       const date = nightKey();
       const s = getSession(req);
-      res.json({ who: s.role === "admin" ? "Администратор" : s.username || "Мастер", isAdmin: scope === null, date, lightsOut: c.lightsOut, statuses: STATUSES, ...(await snapshot(scope, date)) });
+      res.json({ who: s.role === "admin" ? "Администратор" : s.username || "Мастер", isAdmin: scope === null, date, lightsOut: c.lightsOut, statuses: STATUSES, ...(await extra.enrich(await snapshot(scope, date), date)) });
     }));
 
     app.post("/api/dorm/check", wrap(async (req, res) => {
@@ -321,4 +339,4 @@ function create({ Student, Group, Curator, notifyAdmins, notifyCurators, getSess
   return { registerRoutes, schedule, remindTick, saveCheck, nightKey };
 }
 
-module.exports = { create, nightKey, floorOf, models: { DormRoom, DormResident, DormCheck, DormConfig } };
+module.exports = { create, nightKey, floorOf, models: MODELS };
