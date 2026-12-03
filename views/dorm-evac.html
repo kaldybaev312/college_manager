@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Кто не в здании | Общежитие ПЛ №3</title>
+<link rel="icon" type="image/png" href="/icons/favicon-32.png">
+<style>
+:root{color-scheme:light;--line:#d4dae4;--text:#0f172a;--text-2:#475569;--bad:#c62f2f;--bad-bg:#fbe5e5;--warn:#a86a00;--warn-bg:#fdf3dc;--good:#0f8a3c}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:var(--text);font:14px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:16px}
+h1{margin:0;font-size:22px}
+.sub{color:var(--text-2);margin:2px 0 12px}
+.alarm{border:2px solid var(--bad);background:var(--bad-bg);border-radius:14px;padding:12px 14px;margin-bottom:12px}
+.alarm h2{margin:0 0 6px;font-size:17px;color:var(--bad)}
+.alarm ol{margin:0;padding-left:20px}
+.sum{display:flex;gap:16px;flex-wrap:wrap;font-weight:700;margin-bottom:12px}
+.floor{break-inside:avoid;margin-bottom:14px}
+.floor h3{margin:0 0 6px;font-size:16px;border-bottom:2px solid var(--text);padding-bottom:3px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px}
+.room{border:1px solid var(--line);border-radius:8px;padding:6px 8px;break-inside:avoid}
+.room b{font-size:15px}
+.p{display:flex;gap:6px;font-size:13px;padding:1px 0}
+.p.out{color:var(--bad);font-weight:700}
+.p.lv{color:var(--warn)}
+.chk{display:inline-block;width:13px;height:13px;border:1.5px solid var(--text);border-radius:3px;flex:none;margin-top:2px}
+.tools{display:flex;gap:8px;margin-bottom:12px}
+.tools button,.tools a{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px;font:600 14px inherit;color:var(--text);text-decoration:none;cursor:pointer}
+@media print{.tools{display:none}.wrap{padding:0}body{font-size:12px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="tools"><button onclick="print()">🖨 Печать</button><button onclick="load()">↻ Обновить</button><a href="/dorm">← Общежитие</a></div>
+  <h1>🚨 Кто не в здании</h1>
+  <div class="sub" id="sub">Загрузка…</div>
+  <div id="out"></div>
+</div>
+<script>
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+async function load() {
+  const d = await (await fetch("/api/admin/dorm")).json();
+  const all = d.rooms.flatMap((r) => r.residents.map((s) => ({ ...s, room: r.number })));
+  // Нет в здании: отмечены ❌ или 🏠, либо на отпуске по заявлению без отметки
+  const out = all.filter((s) => s.status === "absent");
+  const away = all.filter((s) => s.status === "leave" || (!s.status && s.leave));
+  const none = all.filter((s) => !s.status && !s.leave);
+  const inside = all.length - out.length - away.length;
+  const now = new Date().toLocaleString("ru-RU", { timeZone: "Asia/Bishkek", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  document.getElementById("sub").textContent = `По последней проверке после отбоя (вечер ${d.date.slice(8)}.${d.date.slice(5, 7)}) · сформировано ${now}. В общежитии нет СКУД — список строится по отметкам мастеров.`;
+  const li = (s) => `<li><b>${esc(s.fio)}</b> — комн. ${esc(s.room)}, ${esc(s.group)}${s.note ? ` — ${esc(s.note)}` : s.leave ? ` — отпуск до ${s.leave.to.slice(8)}.${s.leave.to.slice(5, 7)}` : ""}</li>`;
+  const floors = [...new Set(d.rooms.map((r) => r.floor))].sort();
+  document.getElementById("out").innerHTML = `
+    <div class="sum"><span>Проживает: ${all.length}</span><span style="color:var(--good)">Должны быть в здании: ${inside}</span><span style="color:var(--bad)">Отсутствуют: ${out.length}</span><span style="color:var(--warn)">Отпущены: ${away.length}</span><span>Не отмечены: ${none.length}</span></div>
+    ${out.length ? `<div class="alarm"><h2>❌ Не были на месте при проверке (${out.length})</h2><ol>${out.map(li).join("")}</ol></div>` : ""}
+    ${none.length ? `<div class="alarm" style="border-color:var(--warn);background:var(--warn-bg)"><h2 style="color:var(--warn)">⚪ Не отмечены — уточнить (${none.length})</h2><ol>${none.map(li).join("")}</ol></div>` : ""}
+    ${away.length ? `<div class="alarm" style="border-color:var(--line);background:#f6f8fc"><h2 style="color:var(--text)">🏠 Отпущены домой (${away.length})</h2><ol>${away.map(li).join("")}</ol></div>` : ""}
+    <h2 style="font-size:17px">Перекличка по комнатам</h2>
+    ${floors.map((f) => `<div class="floor"><h3>${f} этаж</h3><div class="grid">${d.rooms.filter((r) => r.floor === f && r.residents.length).map((r) => `<div class="room"><b>${esc(r.number)}</b>
+      ${r.residents.map((s) => { const o = s.status === "absent", l = s.status === "leave" || (!s.status && s.leave); return `<div class="p ${o ? "out" : l ? "lv" : ""}"><span class="chk"></span><span>${o ? "❌ " : l ? "🏠 " : ""}${esc(s.fio.split(" ").slice(0, 2).join(" "))}</span></div>`; }).join("")}</div>`).join("")}</div></div>`).join("")}`;
+}
+load();
+</script>
+</body>
+</html>
