@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Общежитие | ПЛ №3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700;800&display=swap">
+<link rel="icon" type="image/png" href="/icons/favicon-32.png">
+<style>
+:root{color-scheme:light;--page:#f1f5fb;--surface:#fff;--surface-2:#f6f8fc;--line:#e2e8f2;--text:#0f172a;--text-2:#475569;--muted:#94a3b8;--accent:#2a78d6;--accent-soft:#e3eefc;
+  --good:#0f8a3c;--good-bg:#e3f5e9;--warn:#a86a00;--warn-bg:#fdf3dc;--bad:#c62f2f;--bad-bg:#fbe5e5;--info:#4338ca;--info-bg:#e0e7ff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0f1115;--surface:#1a1b1e;--surface-2:#222327;--line:#30323a;--text:#f0efec;--text-2:#c3c2b7;--muted:#8a897f;--accent:#3987e5;--accent-soft:#1d2a3d;
+  --good:#4ad07a;--good-bg:#16301f;--warn:#f0b445;--warn-bg:#33290f;--bad:#ff7a7a;--bad-bg:#3b1a1a;--info:#a5b4fc;--info-bg:#22264a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font:14px/1.45 'Golos Text',system-ui,-apple-system,'Segoe UI',sans-serif}
+.wrap{max-width:1280px;margin:0 auto;padding:0 16px 48px}
+header.top{background:linear-gradient(135deg,#13285c,#2a4fb3);color:#fff}
+header.top .wrap{padding-top:16px;padding-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+header h1{margin:0;font-size:20px;font-weight:800}
+header p{margin:2px 0 0;color:#c9d6ff;font-size:13px}
+header .acts{display:flex;gap:8px;flex-wrap:wrap}
+header a{color:#fff;text-decoration:none;border:1px solid rgba(255,255,255,.3);border-radius:10px;padding:7px 12px;font-weight:600}
+header a.primary{background:#fff;color:#13285c;border-color:#fff}
+.tabs{display:flex;gap:6px;margin:16px 0 12px;flex-wrap:wrap}
+.tabs button{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:10px;padding:8px 14px;font:600 14px 'Golos Text',sans-serif;cursor:pointer}
+.tabs button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px;min-width:0}
+.card h2{margin:0 0 4px;font-size:16px;font-weight:800}
+.hint{color:var(--text-2);font-size:13px;margin:0 0 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,button{font:inherit}
+input[type=text],input[type=date],input[type=time],input[type=number],select{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:10px;padding:7px 10px;min-width:0}
+.btn{border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:10px;padding:7px 12px;font-weight:600;cursor:pointer}
+.btn.ghost{background:var(--surface);color:var(--accent);border-color:var(--line)}
+.btn.danger{background:var(--surface);color:var(--bad);border-color:var(--line)}
+.btn.sm{padding:4px 9px;font-size:12px}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:16px 0 0}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.kpi b{display:block;font-size:26px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--text-2);font-size:12px}
+.kpi.good b{color:var(--good)}.kpi.bad b{color:var(--bad)}.kpi.warn b{color:var(--warn)}
+.floor{margin-bottom:18px}
+.floor-head{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:baseline;margin:6px 2px 10px}
+.floor-head h2{margin:0;font-size:18px;font-weight:800}
+.floor-head .meta{color:var(--text-2);font-size:13px}
+.pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700}
+.pill.good{background:var(--good-bg);color:var(--good)}.pill.bad{background:var(--bad-bg);color:var(--bad)}.pill.muted{background:var(--surface-2);color:var(--text-2)}
+.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.room{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 12px;cursor:pointer;min-width:0;transition:border-color .15s,box-shadow .15s}
+.room:hover{border-color:var(--accent);box-shadow:0 2px 10px rgba(42,120,214,.12)}
+.room.full{border-top:3px solid var(--accent)}
+.room.empty{border-style:dashed}
+.room .rh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.room .num{font-size:18px;font-weight:800}
+.room .occ{font-size:12px;font-weight:700;color:var(--text-2);font-variant-numeric:tabular-nums}
+.res{display:flex;gap:6px;align-items:flex-start;padding:3px 0;font-size:13px;line-height:1.25}
+.res .st{width:18px;flex:none;text-align:center}
+.res .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.res small{display:block;color:var(--muted);font-size:11px}
+.res.absent .nm{color:var(--bad);font-weight:700}
+.bed{color:var(--muted);font-size:12px;padding:3px 0 3px 24px}
+.note{color:var(--warn);font-size:11px;margin-top:4px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--text-2);font-weight:700}
+.keeper{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.keeper code{font-size:12px;background:var(--surface-2);padding:3px 6px;border-radius:6px;word-break:break-all}
+.chk{display:inline-flex;gap:4px;align-items:center;margin-right:10px}
+.m-overlay{position:fixed;inset:0;background:rgba(15,23,42,.5);display:none;align-items:flex-start;justify-content:center;padding:6vh 16px;z-index:50;overflow:auto}
+.m-box{background:var(--surface);border-radius:18px;padding:18px;width:100%;max-width:480px}
+.m-box h3{margin:0 0 6px;font-size:18px}
+.list-item{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.sr{max-height:240px;overflow:auto;margin-top:6px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:12px;font-weight:600;z-index:99;display:none;max-width:90vw}
+.toast.err{background:var(--bad)}
+.hide{display:none!important}
+@media (max-width:800px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div><h1>🛏 Общежитие</h1><p id="sub">Карта комнат и проверка после отбоя</p></div>
+  <div class="acts"><a class="primary" href="/dorm/check" target="_blank">✔ Провести проверку</a><a href="/">← Админка</a></div>
+</div></header>
+<div class="wrap">
+  <div class="kpis" id="kpis"></div>
+  <div class="tabs" role="tablist">
+    <button data-tab="map" aria-selected="true">Карта</button>
+    <button data-tab="hist">История проверок</button>
+    <button data-tab="set">Комнаты и ответственные</button>
+  </div>
+
+  <section id="tab-map">
+    <div class="row" style="margin-bottom:10px"><label class="hint" style="margin:0">Вечер: <input type="date" id="date"></label>
+      <span class="hint" style="margin:0">Нажмите на комнату, чтобы заселить или выселить.</span></div>
+    <div id="floors"></div>
+  </section>
+
+  <section id="tab-hist" class="hide">
+    <div class="card">
+      <div class="row"><label>С <input type="date" id="h-from"></label><label>По <input type="date" id="h-to"></label><button class="btn" id="h-load">Показать</button></div>
+    </div>
+    <div class="card"><div id="hist"></div></div>
+  </section>
+
+  <section id="tab-set" class="hide">
+    <div class="card">
+      <h2>Время отбоя</h2>
+      <p class="hint">Через 30 минут после отбоя администратору придёт напоминание, если какой-то этаж не отмечен.</p>
+      <div class="row"><input type="time" id="lo"><button class="btn" id="lo-save">Сохранить</button></div>
+    </div>
+    <div class="card">
+      <h2>Добавить комнаты</h2>
+      <p class="hint">Этаж определяется по первой цифре: 201–212 → 2 этаж, 301… → 3 этаж. Можно сразу диапазоном.</p>
+      <div class="row"><input type="number" id="r-from" placeholder="с № (201)" style="width:120px"><input type="number" id="r-to" placeholder="по № (212)" style="width:120px">
+        <label>мест <input type="number" id="r-cap" value="4" min="1" max="20" style="width:70px"></label><button class="btn" id="r-add">Добавить</button></div>
+    </div>
+    <div class="card">
+      <h2>Ответственные за этажи</h2>
+      <p class="hint">Каждый получает свою ссылку и отмечает свои этажи с телефона, без логина и пароля. Если ссылка попала не тому — выдайте новую.</p>
+      <div id="keepers"></div>
+      <div class="row" style="margin-top:12px"><input type="text" id="k-name" placeholder="ФИО мастера" style="flex:1 1 220px"><input type="text" id="k-phone" placeholder="Телефон (необязательно)" style="width:180px">
+        <span id="k-floors"></span><button class="btn" id="k-add">Добавить</button></div>
+    </div>
+  </section>
+</div>
+
+<div class="m-overlay" id="room-modal"><div class="m-box">
+  <h3 id="rm-title"></h3><div class="hint" id="rm-sub"></div>
+  <div id="rm-res"></div>
+  <div style="margin-top:12px"><b>Заселить студента</b>
+    <input type="text" id="rm-q" placeholder="Начните вводить ФИО…" style="width:100%;margin-top:6px"><div class="sr" id="rm-sr"></div></div>
+  <div class="row" style="margin-top:12px;justify-content:space-between">
+    <label>Мест <input type="number" id="rm-cap" min="1" max="20" style="width:70px"></label>
+    <div class="row"><button class="btn danger sm" id="rm-del">Удалить комнату</button><button class="btn ghost" id="rm-close">Закрыть</button></div>
+  </div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+function toast(t, err) { const e = $("toast"); e.textContent = t; e.className = "toast" + (err ? " err" : ""); e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(() => (e.style.display = "none"), 3000); }
+async function api(url, opt = {}) {
+  const r = await fetch(url, { ...opt, headers: { "Content-Type": "application/json" }, body: opt.body ? JSON.stringify(opt.body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "Ошибка");
+  return d;
+}
+const ddmm = (dk) => `${dk.slice(8, 10)}.${dk.slice(5, 7)}`;
+const hm = (iso) => iso ? new Date(iso).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bishkek" }) : "";
+let S = null, openRoom = null;
+
+document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-selected", x === b));
+  ["map", "hist", "set"].forEach((t) => $("tab-" + t).classList.toggle("hide", t !== b.dataset.tab));
+  if (b.dataset.tab === "hist") loadHist();
+}));
+
+async function load() {
+  S = await api("/api/admin/dorm" + ($("date").value ? `?date=${$("date").value}` : ""));
+  if (!$("date").value) $("date").value = S.date;
+  render();
+  if (openRoom) showRoom(openRoom);
+}
+
+function render() {
+  const all = S.rooms.flatMap((r) => r.residents);
+  const cap = S.rooms.reduce((a, r) => a + r.capacity, 0);
+  const cnt = (st) => all.filter((r) => r.status === st).length;
+  const none = all.filter((r) => !r.status).length;
+  $("sub").textContent = `Отбой ${S.cfg.lightsOut} · вечер ${ddmm(S.date)}${S.date === S.today ? " (сегодня)" : ""}`;
+  $("kpis").innerHTML = [
+    ["", all.length, `проживает · мест ${cap}`],
+    ["", Math.max(0, cap - all.length), "свободных мест"],
+    ["good", cnt("here"), "на месте"],
+    ["bad", cnt("absent"), "отсутствуют"],
+    ["warn", cnt("leave") + cnt("sick"), "отпущены / болеют"],
+    ["", none, "не отмечены"],
+  ].map(([c, v, l]) => `<div class="kpi ${c}"><b>${v}</b><span>${l}</span></div>`).join("");
+
+  const floors = [...new Set([...(S.cfg.floors || []), ...S.rooms.map((r) => r.floor)])].sort();
+  $("floors").innerHTML = floors.map((f) => {
+    const rooms = S.rooms.filter((r) => r.floor === f);
+    const res = rooms.flatMap((r) => r.residents);
+    const chk = S.checks.find((c) => c.floor === f);
+    const keepers = S.keepers.filter((k) => k.floors.includes(f)).map((k) => k.name).join(", ");
+    const badge = !res.length ? "" : chk ? `<span class="pill good">✔ отмечен ${hm(chk.at)} · ${esc(chk.by)}</span>` : `<span class="pill ${S.date === S.today ? "muted" : "bad"}">не отмечен</span>`;
+    return `<div class="floor"><div class="floor-head"><h2>${f} этаж</h2>
+      <span class="meta">${rooms.length} комн. · ${res.length} из ${rooms.reduce((a, r) => a + r.capacity, 0)} мест · ответственный: ${esc(keepers || "не назначен")}</span>${badge}</div>
+      ${rooms.length ? `<div class="rooms">${rooms.map(roomCard).join("")}</div>` : `<p class="hint">Комнат пока нет — добавьте во вкладке «Комнаты и ответственные».</p>`}</div>`;
+  }).join("");
+  document.querySelectorAll(".room").forEach((el) => (el.onclick = () => showRoom(el.dataset.id)));
+
+  $("lo").value = S.cfg.lightsOut;
+  $("k-floors").innerHTML = (S.cfg.floors || [2, 3, 4]).map((f) => `<label class="chk"><input type="checkbox" value="${f}">${f} эт.</label>`).join("");
+  $("keepers").innerHTML = S.keepers.length ? S.keepers.map((k) => `<div class="keeper"><div><b>${esc(k.name)}</b> ${k.phone ? `· ${esc(k.phone)}` : ""} · этажи: ${k.floors.join(", ")}<br><code>${esc(k.link)}</code></div>
+      <div class="row"><button class="btn sm" data-copy="${esc(k.link)}">Копировать</button><button class="btn ghost sm" data-new="${k.id}">Новая ссылка</button><button class="btn danger sm" data-delk="${k.id}">✕</button></div></div>`).join("")
+    : `<p class="hint">Пока никого. Добавьте мастера и выберите его этажи.</p>`;
+  document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast("Ссылка скопирована — отправьте мастеру"))));
+  document.querySelectorAll("[data-new]").forEach((b) => (b.onclick = async () => { if (!confirm("Старая ссылка перестанет работать. Продолжить?")) return; await api(`/api/admin/dorm/keepers/${b.dataset.new}`, { method: "PUT", body: { newLink: true } }); toast("Новая ссылка создана"); load(); }));
+  document.querySelectorAll("[data-delk]").forEach((b) => (b.onclick = async () => { if (!confirm("Удалить ответственного?")) return; await api(`/api/admin/dorm/keepers/${b.dataset.delk}`, { method: "DELETE" }); load(); }));
+}
+
+function roomCard(r) {
+  const icon = (st) => (st ? S.statuses[st].icon : "");
+  const free = Math.max(0, r.capacity - r.residents.length);
+  const cls = r.residents.length >= r.capacity ? "full" : r.residents.length ? "" : "empty";
+  return `<div class="room ${cls}" data-id="${r.id}"><div class="rh"><span class="num">${esc(r.number)}</span><span class="occ">${r.residents.length}/${r.capacity}</span></div>
+    ${r.residents.map((s) => `<div class="res ${s.status === "absent" ? "absent" : ""}"><span class="st">${icon(s.status) || "·"}</span><span class="nm" title="${esc(s.fio)}">${esc(s.fio.split(" ").slice(0, 2).join(" "))}<small>${esc(s.group)}${s.note ? " · " + esc(s.note) : ""}</small></span></div>`).join("")}
+    ${free ? `<div class="bed">＋ свободно: ${free}</div>` : ""}${r.note ? `<div class="note">${esc(r.note)}</div>` : ""}</div>`;
+}
+
+function showRoom(id) {
+  const r = S.rooms.find((x) => x.id === id);
+  if (!r) return closeRoom();
+  openRoom = id;
+  $("rm-title").textContent = `Комната ${r.number}`;
+  $("rm-sub").textContent = `${r.floor} этаж · ${r.residents.length} из ${r.capacity} мест`;
+  $("rm-cap").value = r.capacity;
+  $("rm-res").innerHTML = r.residents.length ? r.residents.map((s) => `<div class="list-item"><span>${esc(s.fio)} <small class="hint">${esc(s.group)}</small></span><button class="btn danger sm" data-out="${s.id}">Выселить</button></div>`).join("") : `<p class="hint">Пока никто не живёт.</p>`;
+  $("rm-res").querySelectorAll("[data-out]").forEach((b) => (b.onclick = async () => { if (!confirm("Выселить студента из общежития?")) return; await api(`/api/admin/dorm/residents/${b.dataset.out}`, { method: "DELETE" }); toast("Выселен"); load(); }));
+  $("rm-q").value = ""; $("rm-sr").innerHTML = "";
+  $("room-modal").style.display = "flex";
+  setTimeout(() => $("rm-q").focus(), 50);
+}
+function closeRoom() { openRoom = null; $("room-modal").style.display = "none"; }
+$("rm-close").onclick = closeRoom;
+$("room-modal").onclick = (e) => { if (e.target.id === "room-modal") closeRoom(); };
+let qT;
+$("rm-q").oninput = () => {
+  clearTimeout(qT);
+  qT = setTimeout(async () => {
+    const list = await api(`/api/admin/dorm/students?q=${encodeURIComponent($("rm-q").value)}`);
+    $("rm-sr").innerHTML = list.map((s) => `<div class="list-item"><span>${esc(s.fio)} <small class="hint">${esc(s.group)}${s.room ? ` · живёт в ${esc(s.room)}` : ""}</small></span>
+      <button class="btn sm" data-in="${s.id}">${s.room ? "Переселить" : "Заселить"}</button></div>`).join("") || `<p class="hint">Не найдено</p>`;
+    $("rm-sr").querySelectorAll("[data-in]").forEach((b) => (b.onclick = async () => {
+      try { const d = await api("/api/admin/dorm/residents", { method: "POST", body: { studentId: b.dataset.in, roomId: openRoom } }); toast(d.moved ? "Переселён" : "Заселён"); load(); } catch (e) { toast(e.message, true); }
+    }));
+  }, 250);
+};
+$("rm-cap").onchange = async () => { await api(`/api/admin/dorm/rooms/${openRoom}`, { method: "PUT", body: { capacity: $("rm-cap").value } }); load(); };
+$("rm-del").onclick = async () => { if (!confirm("Удалить комнату?")) return; try { await api(`/api/admin/dorm/rooms/${openRoom}`, { method: "DELETE" }); closeRoom(); load(); } catch (e) { toast(e.message, true); } };
+
+$("date").onchange = load;
+$("lo-save").onclick = async () => { try { await api("/api/admin/dorm/config", { method: "PUT", body: { lightsOut: $("lo").value } }); toast("Сохранено"); load(); } catch (e) { toast(e.message, true); } };
+$("r-add").onclick = async () => {
+  const a = $("r-from").value, b = $("r-to").value || a;
+  try { const d = await api("/api/admin/dorm/rooms", { method: "POST", body: a === b ? { number: a, capacity: $("r-cap").value } : { from: a, to: b, capacity: $("r-cap").value } }); toast(`Добавлено комнат: ${d.added}${d.skipped ? `, уже были: ${d.skipped}` : ""}`); load(); } catch (e) { toast(e.message, true); }
+};
+$("k-add").onclick = async () => {
+  const floors = [...$("k-floors").querySelectorAll("input:checked")].map((x) => Number(x.value));
+  try { await api("/api/admin/dorm/keepers", { method: "POST", body: { name: $("k-name").value, phone: $("k-phone").value, floors } }); $("k-name").value = ""; $("k-phone").value = ""; toast("Добавлен — скопируйте ссылку и отправьте мастеру"); load(); } catch (e) { toast(e.message, true); }
+};
+
+async function loadHist() {
+  if (!$("h-from").value) { const t = new Date(); $("h-to").value = S?.today || t.toISOString().slice(0, 10); t.setDate(t.getDate() - 7); $("h-from").value = t.toISOString().slice(0, 10); }
+  const list = await api(`/api/admin/dorm/history?from=${$("h-from").value}&to=${$("h-to").value}`);
+  $("hist").innerHTML = list.length ? `<table><thead><tr><th>Вечер</th><th>Этаж</th><th>Отметил</th><th>На месте</th><th>Не на месте</th></tr></thead><tbody>${list.map((c) => `<tr><td>${ddmm(c.date)}</td><td>${c.floor}</td><td>${esc(c.by)}<br><small class="hint">${hm(c.at)}</small></td><td><b>${c.here}</b> из ${c.total}</td>
+    <td>${c.away.map((a) => `${S.statuses[a.status].icon} ${esc(a.fio)}${a.note ? ` — <i>${esc(a.note)}</i>` : ""}`).join("<br>") || "—"}</td></tr>`).join("")}</tbody></table>` : `<p class="hint">За этот период проверок нет.</p>`;
+}
+$("h-load").onclick = loadHist;
+load().catch((e) => toast(e.message, true));
+</script>
+</body>
+</html>
