@@ -36,6 +36,7 @@ module.exports = function createBot(models, helpers, buildSummaryDocx) {
      IN-MEMORY SESSION CACHE  (роль + рабочий контекст)
   ────────────────────────────────────────────────────────────── */
   const SESS = new Map(); // chatId → { role, name, groupIds?, inns?, step, ...fill }
+  const innFails = new Map(); // chatId → [время неверных попыток привязки ИНН]
 
   function S(id)           { return SESS.get(String(id)) || {}; }
   function set(id, patch)  { SESS.set(String(id), { ...S(id), ...patch }); }
@@ -1315,8 +1316,12 @@ _Все оценки студента тоже будут удалены_`,
     if(st.step==="link_inn"){
       const inn=txt.replace(/\D/g,"");
       if(inn.length<12){ await send(cid,"❌ ИНН — минимум 12 цифр\\. Попробуйте ещё раз:"); return; }
+      // Защита от перебора ИНН: не больше 5 неверных попыток за час с одного чата
+      const fails=(innFails.get(String(cid))||[]).filter(t=>Date.now()-t<60*60*1000);
+      if(fails.length>=5){ await send(cid,"⏳ Слишком много неверных попыток\\. Попробуйте через час или обратитесь к куратору\\."); return; }
       const stu=await Student.findOne({inn}).populate("group");
-      if(!stu){ await send(cid,`❌ Студент с ИНН *${ev(inn)}* не найден\\. Проверьте и повторите:`); return; }
+      if(!stu){ innFails.set(String(cid),[...fails,Date.now()]); await send(cid,`❌ Студент с ИНН *${ev(inn)}* не найден\\. Проверьте и повторите:`); return; }
+      innFails.delete(String(cid));
       await TgSub.findOneAndUpdate({chatId:String(cid)},{$addToSet:{linkedInns:inn},name:st.name||msg.from?.first_name},{upsert:true});
       const inns=[...new Set([...(st.inns||[]),inn])];
       SESS.set(String(cid),{role:"parent",name:st.name||msg.from?.first_name,inns,step:"idle"});

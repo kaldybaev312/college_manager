@@ -27,4 +27,4 @@ templates/summary_source_WEB10.docx
 - curator_fio: ФИО куратора
 
 Строки ведомости формируются автоматически по списку студентов группы.
-# TG_TOKEN=8552643412:AAGfcarX8UI02vHNDGU4HIBHdKiCe10SNuQ
+# TG_TOKEN=<токен бота из @BotFather — только в .env, не в репозитории>

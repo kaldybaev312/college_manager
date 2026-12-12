@@ -2148,8 +2148,9 @@ app.get(
 app.get("/api/admin/summary-all-months", requireAuth, async (req, res) => {
   try {
     const ids = getAccessibleGroupIds(req);
-    const filter =
-      ids === null ? {} : ids.length ? { group: { $in: ids } } : {};
+    // У куратора без групп — пустой список, а не данные всех групп
+    if (ids !== null && !ids.length) return res.json([]);
+    const filter = ids === null ? {} : { group: { $in: ids } };
     const months = await SummaryRecord.distinct("month", filter);
     months.sort().reverse();
     res.json(months);
@@ -2163,10 +2164,11 @@ app.get("/api/admin/summary-by-month/:month", requireAuth, async (req, res) => {
   try {
     const month = req.params.month;
     const ids = getAccessibleGroupIds(req);
+    if (ids !== null && !ids.length) return res.json([]);
     // Find all groups that have records for this month
     const filter = {
       month,
-      ...(ids !== null && ids.length ? { group: { $in: ids } } : {}),
+      ...(ids !== null ? { group: { $in: ids } } : {}),
     };
     const groupIds = await SummaryRecord.distinct("group", filter);
     if (!groupIds.length) return res.json([]);

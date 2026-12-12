@@ -382,7 +382,8 @@ module.exports = function createExtra(ctx) {
     /* ---- страница для родителей: открывается по ИНН ребёнка ---- */
     const hits = new Map(); // ip -> {n, miss, reset}
     app.get("/api/dorm/parent", wrap(async (req, res) => {
-      const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+      // req.ip учитывает trust proxy; сырой X-Forwarded-For клиент может подделать и обойти лимит
+      const ip = String(req.ip || req.socket.remoteAddress || "");
       const now = Date.now();
       let h = hits.get(ip);
       if (!h || h.reset < now) { h = { n: 0, miss: 0, reset: now + 15 * 60e3 }; hits.set(ip, h); }

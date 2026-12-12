@@ -535,13 +535,20 @@ module.exports = function practiceModule(app, { Student, Group, Curator, getSess
   }
   const publicOrg = (o) => (o ? { id: o._id, name: o.name, address: o.address, supName: o.supName, supPos: o.supPos, supPhone: o.supPhone, hasGeo: !!(o.geo && isFinite(o.geo.lat)), radius: o.geo?.radius || 300 } : null);
 
+  // Не больше 10 неудачных попыток входа по ИНН с одного IP за 15 минут
+  const pLoginFails = new Map();
+  const pFailsOf = (ip) => (pLoginFails.get(ip) || []).filter((t) => Date.now() - t < 15 * 60 * 1000);
+  setInterval(() => { for (const ip of pLoginFails.keys()) if (!pFailsOf(ip).length) pLoginFails.delete(ip); }, 10 * 60 * 1000).unref();
   app.post("/api/p/login", wrap(async (req, res) => {
+    const ip = req.ip;
+    if (pFailsOf(ip).length >= 10) return res.status(429).json({ error: "Слишком много попыток. Подождите 15 минут." });
+    const fail = () => pLoginFails.set(ip, [...pFailsOf(ip), Date.now()]);
     const inn = String(req.body?.inn || "").replace(/\D/g, "");
     if (inn.length < 12) return res.status(400).json({ error: "Введите ИНН полностью (14 цифр)" });
     const year = String(req.body?.year || "").replace(/\D/g, "");
     const studs = await Student.find({ inn: new RegExp(inn + "$") }).select("_id birthDate").lean();
     const st = studs.find((s) => { const y = String(s.birthDate || "").match(/(19|20)\d{2}/)?.[0]; return !y || y === year; });
-    if (!st) return res.status(404).json({ error: studs.length ? "Год рождения не совпадает с данными лицея" : "Студент с таким ИНН не найден" });
+    if (!st) { fail(); return res.status(404).json({ error: studs.length ? "Год рождения не совпадает с данными лицея" : "Студент с таким ИНН не найден" }); }
     const p = await Practice.findOne({ "students.student": st._id }).sort({ start: -1 });
     if (!p) return res.status(404).json({ error: "Вы пока не направлены на практику. Обратитесь к мастеру п/о." });
     res.json({ token: p.students.find((s) => String(s.student) === String(st._id)).token });
