@@ -1071,6 +1071,8 @@ require("./practice")(app, { Student, Group, Curator, getSession, getTodayKey })
 app.use("/api/admin", requireAuth);
 app.use(express.static("public"));
 absence.registerAbsenceRoutes(app, { Student, canAccessGroup });
+// Посещаемость для «Кундолук+» (подсказки «Н» в оценках), сервер-сервер по ключу KUNDOLUK_API_KEY
+require("./kundoluk-api")(app, { Student, Group, absence, att, getTodayKey, safeEq });
 const skud = require("./skud")(app, {
   Student,
   Group,
