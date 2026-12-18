@@ -93,6 +93,16 @@ async function t(name, fn) {
     assert.equal(d.teachers.find((x) => x.fio.startsWith("Иванова")).lessons.length, 2);
   });
 
+  await t("редактор расписания видит явку сотрудников по ключу", async () => {
+    assert.equal((await call("GET", `/api/agent/staff-day?date=${TUE}`, null, { "x-api-key": "wrong" })).status, 403);
+    const r = await call("GET", `/api/agent/staff-day?date=${TUE}`, null, { "x-api-key": "sched-key-123" });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.date, TUE);
+    const pe2 = r.data.teachers.find((x) => x.fio.startsWith("Петров"));
+    assert.equal(pe2.status, "absent");
+    assert.ok(!("id" in pe2));
+  });
+
   console.log("Преподаватели:");
   await t("вовремя, опоздание, ранний уход, часы", async () => {
     const mon = (await staff.day(MON)).teachers.find((x) => x.id === String(iv._id));
