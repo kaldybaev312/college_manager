@@ -407,6 +407,18 @@ function createStaffAttendance({ Group, Student, TgSub, getTodayKey, getBishkekM
       res.json({ ok: true, ...(await importSchedule(req.body?.groups, { source: "kundoluk", by: "редактор расписания" })) });
     }));
 
+    // Для редактора расписания: кто из преподавателей сегодня пришёл / не пришёл (по СКУД), чтобы сразу подобрать замены.
+    // Тот же ключ SCHEDULE_API_KEY. Только сотрудники; данные обучающихся не отдаются.
+    app.get("/api/agent/staff-day", wrap(async (req, res) => {
+      const key = process.env.SCHEDULE_API_KEY;
+      if (!key) return res.status(503).json({ error: "На сервере не задан SCHEDULE_API_KEY" });
+      if (!safeEq(req.headers["x-api-key"] || "", key)) return res.status(403).json({ error: "Неверный ключ" });
+      const date = isValidKey(req.query.date) ? req.query.date : getTodayKey();
+      const d = await day(date);
+      const pick = (x) => ({ fio: x.fio, status: x.status, in: x.in || "", out: x.out || "", late: x.late || 0, reason: x.reason || null, lessons: (x.lessons || []).length });
+      res.json({ date: d.date, scheduleLoaded: d.scheduleLoaded, teachers: d.teachers.map(pick), masters: d.masters.map(pick) });
+    }));
+
     app.post("/api/admin/staff/schedule/upload", requireAdmin, upload.array("files", 10), wrap(async (req, res) => {
       const groups = (req.files || []).flatMap((f) => parseReportWorkbook(f.buffer));
       if (!groups.length) return res.status(400).json({ error: "В файле не найдено расписание. Нужен Excel из раздела «Отчёты» редактора расписания." });
