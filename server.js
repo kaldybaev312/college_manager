@@ -454,6 +454,7 @@ const Student = mongoose.model(
     birthDate: String,
     inn: { type: String, index: true },
     lyceumId: String,
+    position: String, // должность сотрудника (директор, бухгалтер, зав. мастерской…); у студентов пусто
     skudConsentAt: Date, // согласие на обработку биометрии (СКУД)
     skudConsentBy: String,
     group: { type: mongoose.Schema.Types.ObjectId, ref: "Group", index: true },
@@ -2322,7 +2323,8 @@ require("./journal-all").create({ Group, Student, absence, att, getTodayKey }).r
 // Отчёт «первый вход / последний выход» за выбранные даты (как в iVMS)
 require("./range-report").create({ Group, Student, absence, att, getTodayKey, getAccessibleGroupIds }).registerRoutes(app, { requireAuth, contentDisposition });
 
-// Учёт сотрудников: преподаватели по расписанию Kundoluk, мастера — присутствие (staff-attendance.js)
+// Учёт сотрудников: преподаватели по расписанию Kundoluk, мастера и администрация — присутствие,
+// перевод сотрудника между категориями (staff-attendance.js)
 const staffAttendance = require("./staff-attendance").createStaffAttendance({
   Group,
   Student,
@@ -2333,7 +2335,7 @@ const staffAttendance = require("./staff-attendance").createStaffAttendance({
     return d.getHours() * 60 + d.getMinutes();
   },
 });
-staffAttendance.registerRoutes(app, { requireAdmin, requireAuth, safeEq, contentDisposition });
+staffAttendance.registerRoutes(app, { requireAdmin, requireAuth, safeEq, contentDisposition, audit: skud.core.audit });
 staffAttendance.schedule(bot);
 
 // Общежитие: карта комнат, вечерняя проверка после отбоя (dorm.js)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Преподаватели и мастера | ПЛ №3</title>
+<title>Сотрудники | ПЛ №3</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700;800&display=swap">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -35,7 +35,7 @@ input[type=date],input[type=month],select{border:1px solid var(--line);backgroun
 .btn{border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:10px;padding:7px 12px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}
 .btn.ghost{background:var(--surface);color:var(--accent);border-color:var(--line)}
 .btn.sm{padding:4px 9px;font-size:12px}
-.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
 .kpi b{display:block;font-size:28px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
 .kpi span{font-size:12px;color:var(--text-2);font-weight:600}
@@ -60,6 +60,26 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .drop.over{border-color:var(--accent);background:var(--accent-soft)}
 code{background:var(--surface-2);padding:1px 5px;border-radius:5px}
 @media (max-width:800px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:999px;padding:6px 12px;font:600 13px 'Golos Text',sans-serif;cursor:pointer}
+.chips button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.chips button b{font-variant-numeric:tabular-nums;margin-left:4px}
+input[type=search],input[type=text].pos,textarea{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:10px;padding:7px 10px}
+input[type=text].pos{width:100%;min-width:140px;padding:5px 8px;border-color:transparent;background:transparent}
+input[type=text].pos:hover,input[type=text].pos:focus{border-color:var(--line);background:var(--surface)}
+.cat{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.cat-teachers{background:var(--info-bg);color:var(--info)}.cat-masters{background:var(--warning-bg)}.cat-admin{background:var(--good-bg)}
+.sub{font-size:12px;color:var(--text-2)}
+dialog{border:1px solid var(--line);border-radius:16px;padding:18px;background:var(--surface);color:var(--text);width:min(440px,92vw)}
+dialog::backdrop{background:rgba(15,23,42,.45)}
+dialog h3{margin:0 0 4px;font-size:17px}
+dialog label{display:block;font-weight:600;font-size:13px;margin:12px 0 4px}
+dialog select,dialog input,dialog textarea{width:100%}
+.kinds{display:grid;gap:6px}
+.kinds label{display:flex;gap:8px;align-items:center;margin:0;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-weight:600;cursor:pointer}
+.kinds label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.kinds label:has(input:disabled){opacity:.5;cursor:default}
+.kinds input{width:auto}
 </style>
 </head>
 <body data-splash-wait>
@@ -77,7 +97,7 @@ code{background:var(--surface-2);padding:1px 5px;border-radius:5px}
 <script src="/pwa.js"></script>
 
 <header class="top"><div class="wrap">
-  <div><h1>👩‍🏫 Преподаватели и мастера</h1><p>Преподаватели — по расписанию Kundoluk, мастера — присутствие и часы</p></div>
+  <div><h1>👩‍🏫 Сотрудники лицея</h1><p>Преподаватели — по расписанию Kundoluk; мастера и администрация — присутствие и часы</p></div>
   <a href="/">← Админка</a>
 </div></header>
 
@@ -85,6 +105,7 @@ code{background:var(--surface-2);padding:1px 5px;border-radius:5px}
   <div class="tabs" role="tablist">
     <button role="tab" data-tab="day" aria-selected="true">📅 День</button>
     <button role="tab" data-tab="month" aria-selected="false">🗂 Табель</button>
+    <button role="tab" data-tab="people" aria-selected="false">👥 Состав и переводы</button>
     <button role="tab" data-tab="sched" aria-selected="false">🗓 Расписание</button>
   </div>
 
@@ -105,6 +126,42 @@ code{background:var(--surface-2);padding:1px 5px;border-radius:5px}
     <div class="card"><h2>Мастера</h2><p class="hint">В клетке — часы в лицее; <span class="bad">Н</span> — не был в рабочий день.</p><div class="tbl" id="m-masters"></div></div>
     <div class="card"><h2>Администрация</h2><p class="hint">В клетке — часы в лицее; <span class="bad">Н</span> — не был в рабочий день.</p><div class="tbl" id="m-admins"></div></div>
   </section>
+
+  <!-- СОСТАВ -->
+  <section id="tab-people" hidden>
+    <div class="kpis" id="p-kpis"></div>
+    <div class="card">
+      <h2>Сотрудники по категориям</h2>
+      <p class="hint">Перевод меняет категорию с выбранной даты: дни до неё в табеле остаются по правилам прежней категории, история посещаемости не теряется. Запись на терминалах СКУД не меняется.</p>
+      <div class="row" style="margin-bottom:10px;justify-content:space-between">
+        <div class="chips" id="p-chips"></div>
+        <input type="search" id="p-q" placeholder="Поиск по ФИО или должности" aria-label="Поиск" style="min-width:220px">
+      </div>
+      <div class="tbl" id="p-table"></div>
+    </div>
+    <div class="card"><h2>История переводов</h2><p class="hint">Последний перевод сотрудника можно отменить, если ошиблись.</p><div class="tbl" id="p-history"></div></div>
+  </section>
+
+  <dialog id="tr-dlg">
+    <form method="dialog" id="tr-form">
+      <h3>Перевести сотрудника</h3>
+      <div class="sub" id="tr-who"></div>
+      <label>В категорию</label>
+      <div class="kinds" id="tr-kinds"></div>
+      <label for="tr-date">С какой даты</label>
+      <input type="date" id="tr-date" required>
+      <div class="sub" style="margin-top:4px">Можно задним числом, если человек уже работает в новой должности (до 3 месяцев).</div>
+      <label for="tr-pos">Должность (необязательно)</label>
+      <input type="text" id="tr-pos" maxlength="80" placeholder="например, заместитель директора по УПР">
+      <label for="tr-note">Примечание (необязательно)</label>
+      <input type="text" id="tr-note" maxlength="200" placeholder="приказ №…">
+      <div id="tr-msg"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:14px">
+        <button type="button" class="btn ghost" id="tr-cancel">Отмена</button>
+        <button type="submit" class="btn" id="tr-ok">Перевести</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- РАСПИСАНИЕ -->
   <section id="tab-sched" hidden>
@@ -138,13 +195,15 @@ async function api(url, opts = {}) {
   return j;
 }
 const today = () => { const d = new Date(Date.now() + (new Date().getTimezoneOffset() + 360) * 60000); return d.toISOString().slice(0, 10); };
+const fmtD = (k) => (k ? `${k.slice(8)}.${k.slice(5, 7)}.${k.slice(0, 4)}` : "");
 const badge = (st, map = ST) => `<span class="badge b-${st}"><span class="dot d-${st}"></span>${map[st] || st}</span>`;
 
 /* ---------- вкладки ---------- */
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
   document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
-  ["day", "month", "sched"].forEach((t) => ($("tab-" + t).hidden = t !== b.dataset.tab));
+  ["day", "month", "people", "sched"].forEach((t) => ($("tab-" + t).hidden = t !== b.dataset.tab));
   if (b.dataset.tab === "month") loadMonth();
+  if (b.dataset.tab === "people") loadPeople();
   if (b.dataset.tab === "sched") loadSched();
 }));
 
@@ -197,6 +256,7 @@ async function loadMonth() {
   $("m-xlsx").href = `/api/admin/staff/month?month=${m}&format=xlsx`;
   let d;
   try { d = await api(`/api/admin/staff/month?month=${m}`); } catch (e) { $("m-teachers").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; return; }
+  const fioTd = (r) => `<td class="fio">${esc(r.fio)}${r.position ? `<div class="sub">${esc(r.position)}</div>` : ""}${(r.moves || []).map((x) => `<div class="sub">↪ ${fmtD(x.date)}: ${esc(x.from)} → ${esc(x.to)}</div>`).join("")}</td>`;
   const head = `<th class="fio">ФИО</th>${d.days.map((x) => `<th>${+x.slice(8)}<br><span style="font-weight:500">${WD[new Date(x + "T00:00:00Z").getUTCDay()]}</span></th>`).join("")}`;
   const cellT = (c) => {
     if (!c || c.status === "free") return "<td></td>";
@@ -207,15 +267,106 @@ async function loadMonth() {
   };
   $("m-teachers").innerHTML = d.teachers.length ? `<table class="grid"><thead><tr>${head}<th>С уроками</th><th>Пришёл</th><th>Н</th><th>Опозд.</th><th>Мин</th><th>Раньше</th><th>Часы</th></tr></thead><tbody>
     ${d.teachers.map((r) => { const by = Object.fromEntries(r.days.map((x) => [x.date, x])); const t = r.totals;
-      return `<tr><td class="fio">${esc(r.fio)}</td>${d.days.map((x) => cellT(by[x])).join("")}<td>${t.lessonDays}</td><td>${t.attended}</td><td class="${t.absent ? "bad" : ""}">${t.absent}</td><td class="${t.late ? "warn" : ""}">${t.late}</td><td>${t.lateMin}</td><td>${t.early}</td><td>${Math.round(t.minutes / 6) / 10}</td></tr>`; }).join("")}</tbody></table>` : '<div class="empty">Нет преподавателей</div>';
+      return `<tr>${fioTd(r)}${d.days.map((x) => cellT(by[x])).join("")}<td>${t.lessonDays}</td><td>${t.attended}</td><td class="${t.absent ? "bad" : ""}">${t.absent}</td><td class="${t.late ? "warn" : ""}">${t.late}</td><td>${t.lateMin}</td><td>${t.early}</td><td>${Math.round(t.minutes / 6) / 10}</td></tr>`; }).join("")}</tbody></table>` : '<div class="empty">Нет преподавателей</div>';
   const cellM = (c) => !c || c.status === "free" ? "<td></td>" : c.status === "absent" ? `<td class="c-absent">Н</td>` : c.status === "excused" ? `<td class="c-excused">У</td>` : `<td class="c-ok" title="${c.in}–${c.out}">${c.minutes ? (c.minutes / 60).toFixed(1) : "+"}</td>`;
   const simpleM = (list, empty) => list.length ? `<table class="grid"><thead><tr>${head}<th>Раб. дней</th><th>Был</th><th>Н</th><th>Часы</th></tr></thead><tbody>
     ${list.map((r) => { const by = Object.fromEntries(r.days.map((x) => [x.date, x])); const t = r.totals;
-      return `<tr><td class="fio">${esc(r.fio)}</td>${d.days.map((x) => cellM(by[x])).join("")}<td>${t.workdays}</td><td>${t.present}</td><td class="${t.absent ? "bad" : ""}">${t.absent}</td><td>${Math.round(t.minutes / 6) / 10}</td></tr>`; }).join("")}</tbody></table>` : `<div class="empty">${empty}</div>`;
+      return `<tr>${fioTd(r)}${d.days.map((x) => cellM(by[x])).join("")}<td>${t.workdays}</td><td>${t.present}</td><td class="${t.absent ? "bad" : ""}">${t.absent}</td><td>${Math.round(t.minutes / 6) / 10}</td></tr>`; }).join("")}</tbody></table>` : `<div class="empty">${empty}</div>`;
   $("m-masters").innerHTML = simpleM(d.masters, "Нет мастеров");
   $("m-admins").innerHTML = simpleM(d.admins || [], "Нет сотрудников администрации");
 }
 $("m-month").addEventListener("change", loadMonth);
+
+/* ---------- состав и переводы ---------- */
+const CAT = { teachers: "Преподаватели", masters: "Мастера", admin: "Администрация" };
+let ROSTER = null, pFilter = "all";
+const catBadge = (k) => `<span class="cat cat-${k}">${CAT[k] || esc(k)}</span>`;
+async function loadPeople() {
+  try {
+    const [r, h] = await Promise.all([api("/api/admin/staff/roster"), api("/api/admin/staff/transfers")]);
+    ROSTER = r;
+    renderPeople();
+    $("p-history").innerHTML = h.length ? `<table><thead><tr><th>С даты</th><th>ФИО</th><th>Перевод</th><th>Примечание</th><th>Кто</th><th></th></tr></thead><tbody>
+      ${h.map((t) => `<tr><td class="num">${fmtD(t.date)}</td><td><b>${esc(t.fio)}</b></td><td>${esc(t.from)} → <b>${esc(t.to)}</b></td><td>${esc(t.note) || "—"}</td>
+        <td class="sub">${esc(t.by)}<br>${new Date(t.at).toLocaleString("ru-RU")}</td>
+        <td>${t.canUndo ? `<button class="btn ghost sm" data-undo="${t.id}" data-fio="${esc(t.fio)}">Отменить</button>` : ""}</td></tr>`).join("")}</tbody></table>` : '<div class="empty">Переводов ещё не было</div>';
+  } catch (e) { $("p-table").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+function renderPeople() {
+  if (!ROSTER) return;
+  const c = ROSTER.counts, all = ROSTER.people;
+  const here = (k) => all.filter((p) => p.kind === k && p.today && ["ok", "late", "extra"].includes(p.today.status)).length;
+  $("p-kpis").innerHTML = [["all", "Всего сотрудников", all.length], ...ROSTER.kinds.map((k) => [k.kind, k.label, `${c[k.kind]}<span class="sub" style="font-size:13px;font-weight:600"> · на месте ${here(k.kind)}</span>`])]
+    .map(([, l, v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
+  $("p-chips").innerHTML = [["all", "Все", all.length], ...ROSTER.kinds.map((k) => [k.kind, k.label, c[k.kind]])]
+    .map(([k, l, n]) => `<button data-filter="${k}" aria-pressed="${pFilter === k}">${l}<b>${n}</b></button>`).join("");
+  const q = $("p-q").value.trim().toLowerCase();
+  const list = all.filter((p) => (pFilter === "all" || p.kind === pFilter) && (!q || `${p.fio} ${p.position}`.toLowerCase().includes(q)));
+  const todayCell = (t, kind) => {
+    if (!t) return "—";
+    const b = kind === "teachers" ? badge(t.status) : badge(t.status, STM);
+    return `${b}${t.in ? `<div class="sub">${t.in}${t.out ? "–" + t.out : ""}</div>` : ""}`;
+  };
+  $("p-table").innerHTML = list.length ? `<table><thead><tr><th>ФИО</th><th>Категория</th><th>Должность</th><th>№ СКУД</th><th>Сегодня</th><th></th></tr></thead><tbody>
+    ${list.map((p) => `<tr><td><b>${esc(p.fio)}</b></td>
+      <td>${catBadge(p.kind)}${p.since ? `<div class="sub">с ${fmtD(p.since)}, раньше: ${esc(p.prev)}</div>` : ""}</td>
+      <td><input type="text" class="pos" data-pos="${p.id}" value="${esc(p.position)}" maxlength="80" placeholder="добавить должность" aria-label="Должность: ${esc(p.fio)}"></td>
+      <td class="num">${esc(p.lyceumId) || "—"}</td><td>${todayCell(p.today, p.kind)}</td>
+      <td><button class="btn ghost sm" data-move="${p.id}">↪ Перевести</button></td></tr>`).join("")}</tbody></table>`
+    : `<div class="empty">${all.length ? "Никого не нашлось" : "Сотрудников пока нет. Добавьте их через «СКУД → Сотрудники»."}</div>`;
+}
+$("p-q").addEventListener("input", renderPeople);
+document.addEventListener("click", (e) => {
+  const f = e.target.closest("[data-filter]");
+  if (f) { pFilter = f.dataset.filter; renderPeople(); }
+});
+// должность сохраняется, когда поле теряет фокус или нажат Enter
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[data-pos]")) e.target.blur(); });
+document.addEventListener("change", async (e) => {
+  const inp = e.target.closest("[data-pos]");
+  if (!inp) return;
+  try {
+    const r = await api(`/api/admin/staff/${inp.dataset.pos}/position`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ position: inp.value }) });
+    const p = ROSTER.people.find((x) => x.id === inp.dataset.pos);
+    if (p) p.position = r.position;
+    inp.value = r.position;
+  } catch (er) { alert(er.message); }
+});
+let MOVE = null;
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-move]");
+  if (!b) return;
+  MOVE = ROSTER.people.find((x) => x.id === b.dataset.move);
+  if (!MOVE) return;
+  $("tr-who").textContent = `${MOVE.fio} · сейчас: ${CAT[MOVE.kind]}`;
+  $("tr-kinds").innerHTML = ROSTER.kinds.map((k) => `<label><input type="radio" name="tr-kind" value="${k.kind}" ${k.kind === MOVE.kind ? "disabled" : ""}>${k.label}${k.kind === MOVE.kind ? " (сейчас)" : ""}</label>`).join("");
+  $("tr-date").value = ROSTER.today; $("tr-date").max = ROSTER.today;
+  $("tr-pos").value = MOVE.position; $("tr-note").value = ""; $("tr-msg").innerHTML = "";
+  $("tr-dlg").showModal();
+});
+$("tr-cancel").addEventListener("click", () => $("tr-dlg").close());
+$("tr-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const to = $("tr-form").querySelector("[name=tr-kind]:checked")?.value;
+  if (!to) { $("tr-msg").innerHTML = `<div class="msg err">Выберите категорию</div>`; return; }
+  $("tr-ok").disabled = true;
+  try {
+    const json = (body) => ({ method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) });
+    const r = await api(`/api/admin/staff/${MOVE.id}/transfer`, json({ to, date: $("tr-date").value, note: $("tr-note").value }));
+    if ($("tr-pos").value.trim() !== MOVE.position) await api(`/api/admin/staff/${MOVE.id}/position`, json({ position: $("tr-pos").value }));
+    $("tr-dlg").close();
+    await loadPeople();
+    $("p-table").insertAdjacentHTML("beforebegin", `<div class="msg ok" id="tr-done" style="margin:0 0 10px">${esc(r.fio)}: ${esc(r.from)} → ${esc(r.to)} с ${fmtD(r.date)}</div>`);
+    setTimeout(() => $("tr-done")?.remove(), 6000);
+  } catch (er) { $("tr-msg").innerHTML = `<div class="msg err">${esc(er.message)}</div>`; }
+  finally { $("tr-ok").disabled = false; }
+});
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-undo]");
+  if (!b || !confirm(`Отменить последний перевод: ${b.dataset.fio}?`)) return;
+  try { await api(`/api/admin/staff/transfers/${b.dataset.undo}`, { method: "DELETE" }); loadPeople(); }
+  catch (er) { alert(er.message); }
+});
 
 /* ---------- расписание ---------- */
 let SCHED = null;

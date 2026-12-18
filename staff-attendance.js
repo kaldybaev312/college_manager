@@ -2,7 +2,9 @@
 //   Преподаватели — строгий контроль по расписанию Kundoluk: опоздание к первому уроку (мин),
 //   ранний уход после последнего урока, часы в лицее, отсутствие в день с уроками,
 //   уведомления администратору в Telegram, табель за месяц.
-//   Мастера — был/не был и часы в лицее (без опозданий и уведомлений).
+//   Мастера и администрация — был/не был и часы в лицее (без опозданий и уведомлений).
+// Сотрудника можно перевести из одной категории в другую (например, из мастеров в администрацию).
+// Перевод действует с выбранной даты: дни до неё считаются по правилам прежней категории, после — по новой.
 // Расписание приходит из редактора расписания (POST /api/agent/teacher-schedule по SCHEDULE_API_KEY)
 // или загружается в админке файлом Excel из раздела «Отчёты» редактора.
 const path = require("path");
@@ -11,7 +13,7 @@ const xlsx = require("xlsx");
 const cron = require("node-cron");
 const mongoose = require("mongoose");
 const { localTime, isWeekend, isValidKey, addDays, monthRange, datesBetween, parseKey, pad2 } = require("./attendance-utils");
-const { reasonsIndex } = require("./absence");
+const { reasonsIndex, AbsenceReason } = require("./absence");
 
 const { Schema } = mongoose;
 const model = (name, schema) => mongoose.models[name] || mongoose.model(name, schema);
@@ -45,6 +47,28 @@ const StaffAlertLog = model(
   "StaffAlertLog",
   new Schema({ staff: String, date: String, type: String, at: { type: Date, default: Date.now, expires: 60 * 24 * 3600 } }, { versionKey: false }),
 );
+
+// Перевод сотрудника между категориями: с какой даты он считается в новой категории
+const StaffTransfer = model(
+  "StaffTransfer",
+  new Schema(
+    {
+      student: { type: Schema.Types.ObjectId, index: true },
+      fio: String,
+      from: String, // teachers | masters | admin
+      to: String,
+      date: String, // ГГГГ-ММ-ДД, с этого дня — новая категория
+      note: String,
+      by: String,
+    },
+    { timestamps: true, versionKey: false },
+  ),
+);
+
+// Категории сотрудников, между которыми можно переводить. Гости — временный пропуск, их не переводим.
+const STAFF_KINDS = ["teachers", "masters", "admin"];
+const KIND_LABEL = { teachers: "Преподаватели", masters: "Мастера", admin: "Администрация" };
+const httpErr = (status, message) => Object.assign(new Error(message), { status });
 
 const WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 const DAY_NAMES = { понедельник: 1, вторник: 2, среда: 3, четверг: 4, пятница: 5, суббота: 6, пн: 1, вт: 2, ср: 3, чт: 4, пт: 5, сб: 6 };
@@ -152,6 +176,29 @@ function createStaffAttendance({ Group, Student, TgSub, getTodayKey, getBishkekM
     const gs = await Group.find().lean();
     return { teachers: gs.filter(isKind("teachers")), masters: gs.filter(isKind("masters")), admins: gs.filter(isKind("admin")) };
   }
+  // Все сотрудники трёх категорий и категория каждого на любую дату (с учётом переводов)
+  async function loadStaff() {
+    const { teachers, masters, admins } = await staffGroups();
+    const kindOfGroup = new Map([...teachers, ...masters, ...admins].map((g) => [String(g._id), g.kind]));
+    const all = kindOfGroup.size ? await Student.find({ group: { $in: [...kindOfGroup.keys()] } }).sort({ fio: 1 }).lean() : [];
+    const moves = new Map(); // id → переводы, новые первыми
+    if (all.length) {
+      const ts = await StaffTransfer.find({ student: { $in: all.map((p) => p._id) } }).sort({ date: -1, createdAt: -1 }).lean();
+      for (const t of ts) (moves.get(String(t.student)) || moves.set(String(t.student), []).get(String(t.student))).push(t);
+    }
+    const kindNow = (p) => kindOfGroup.get(String(p.group));
+    const kindOn = (p, date) => {
+      let k = kindNow(p);
+      for (const t of moves.get(String(p._id)) || []) {
+        if (t.date > date) k = t.from;
+        else break;
+      }
+      return k;
+    };
+    const movesIn = (p, from, to) => (moves.get(String(p._id)) || []).filter((t) => t.date >= from && t.date <= to).reverse()
+      .map((t) => ({ date: t.date, from: KIND_LABEL[t.from] || t.from, to: KIND_LABEL[t.to] || t.to }));
+    return { all, kindNow, kindOn, moves, movesIn, masterSat: masters.some((g) => g.saturday), adminSat: admins.some((g) => g.saturday) };
+  }
   async function teacherIndex() {
     const { teachers } = await staffGroups();
     const people = teachers.length ? await Student.find({ group: { $in: teachers.map((g) => g._id) } }).sort({ fio: 1 }).select("fio inn lyceumId group skudDaily attendance").lean() : [];
@@ -228,15 +275,13 @@ function createStaffAttendance({ Group, Student, TgSub, getTodayKey, getBishkekM
   };
 
   async function day(date) {
-    const { teachers, masters, admins } = await staffGroups();
-    const tPeople = teachers.length ? await Student.find({ group: { $in: teachers.map((g) => g._id) } }).sort({ fio: 1 }).lean() : [];
-    const mPeople = masters.length ? await Student.find({ group: { $in: masters.map((g) => g._id) } }).sort({ fio: 1 }).lean() : [];
-    const aPeople = admins.length ? await Student.find({ group: { $in: admins.map((g) => g._id) } }).sort({ fio: 1 }).lean() : [];
+    const S = await loadStaff();
+    const pick = (kind) => S.all.filter((p) => S.kindOn(p, date) === kind);
+    const tPeople = pick("teachers"), mPeople = pick("masters"), aPeople = pick("admin");
     const map = await lessonsBy(date, date);
     const keys = await keysByPerson(tPeople);
     const reasons = await reasonsIndex({ student: { $in: [...tPeople, ...mPeople, ...aPeople].map((p) => p._id) } }, date, date);
-    const masterSat = masters.some((g) => g.saturday);
-    const adminSat = admins.some((g) => g.saturday);
+    const { masterSat, adminSat } = S;
     const scheduleLoaded = (await StaffLesson.countDocuments({ date })) > 0;
     return {
       date, scheduleLoaded,
@@ -251,21 +296,24 @@ function createStaffAttendance({ Group, Student, TgSub, getTodayKey, getBishkekM
     const { from, to } = monthRange(monthKey);
     const today = getTodayKey();
     const days = datesBetween(from, to);
-    const { teachers, masters, admins } = await staffGroups();
-    const tPeople = teachers.length ? await Student.find({ group: { $in: teachers.map((g) => g._id) } }).sort({ fio: 1 }).lean() : [];
-    const mPeople = masters.length ? await Student.find({ group: { $in: masters.map((g) => g._id) } }).sort({ fio: 1 }).lean() : [];
-    const aPeople = admins.length ? await Student.find({ group: { $in: admins.map((g) => g._id) } }).sort({ fio: 1 }).lean() : [];
+    const S = await loadStaff();
+    const past = days.filter((d) => d <= today);
+    // В табель категории попадают дни, когда человек в ней числился. Переведённый в середине месяца
+    // есть в обеих таблицах: до перевода — в прежней, с даты перевода — в новой.
+    const pick = (kind) => S.all
+      .map((p) => ({ p, dates: past.filter((d) => S.kindOn(p, d) === kind) }))
+      .filter((x) => x.dates.length || (!past.length && S.kindOn(x.p, to) === kind));
+    const tList = pick("teachers"), mList = pick("masters"), aList = pick("admin");
+    const tPeople = tList.map((x) => x.p);
     const map = await lessonsBy(from, to);
     const keys = await keysByPerson(tPeople);
-    const reasons = await reasonsIndex({ student: { $in: [...tPeople, ...mPeople, ...aPeople].map((p) => p._id) } }, from, to);
-    const masterSat = masters.some((g) => g.saturday);
-    const adminSat = admins.some((g) => g.saturday);
-    const past = days.filter((d) => d <= today);
-    const teacherRows = tPeople.map((p) => {
-      const ds = past.map((d) => teacherDay(p, d, lessonsFor(map, keys.get(String(p._id)), d), reasons.get(`${p._id}|${d}`)));
+    const reasons = await reasonsIndex({ student: { $in: S.all.map((p) => p._id) } }, from, to);
+    const { masterSat, adminSat } = S;
+    const teacherRows = tList.map(({ p, dates }) => {
+      const ds = dates.map((d) => teacherDay(p, d, lessonsFor(map, keys.get(String(p._id)), d), reasons.get(`${p._id}|${d}`)));
       const withLessons = ds.filter((d) => d.lessons.length);
       return {
-        id: String(p._id), fio: p.fio, days: ds,
+        id: String(p._id), fio: p.fio, position: p.position || "", moves: S.movesIn(p, from, to), days: ds,
         totals: {
           lessonDays: withLessons.length,
           attended: withLessons.filter((d) => d.status === "ok" || d.status === "late").length,
@@ -279,19 +327,21 @@ function createStaffAttendance({ Group, Student, TgSub, getTodayKey, getBishkekM
         },
       };
     });
-    const simpleRows = (people, sat) => people.map((p) => {
-      const ds = past.map((d) => masterDay(p, d, sat, reasons.get(`${p._id}|${d}`)));
+    const simpleRows = (list, sat) => list.map(({ p, dates }) => {
+      const ds = dates.map((d) => masterDay(p, d, sat, reasons.get(`${p._id}|${d}`)));
       return {
-        id: String(p._id), fio: p.fio, days: ds,
+        id: String(p._id), fio: p.fio, position: p.position || "", moves: S.movesIn(p, from, to), days: ds,
         totals: { workdays: ds.filter((d) => d.workday).length, present: ds.filter((d) => d.status === "ok").length, absent: ds.filter((d) => d.status === "absent").length, excused: ds.filter((d) => d.status === "excused").length, minutes: ds.reduce((a, d) => a + d.minutes, 0) },
       };
     });
-    const masterRows = simpleRows(mPeople, masterSat);
-    const adminRows = simpleRows(aPeople, adminSat);
+    const masterRows = simpleRows(mList, masterSat);
+    const adminRows = simpleRows(aList, adminSat);
     return { month: monthKey, days, teachers: teacherRows, masters: masterRows, admins: adminRows };
   }
 
   const hm = (min) => (min ? `${Math.floor(min / 60)}:${pad2(min % 60)}` : "");
+  // «Иванов И.И. (перевод 15.12: Мастера → Администрация)»
+  const fioCell = (r) => r.fio + (r.moves?.length ? ` (${r.moves.map((x) => `перевод ${x.date.slice(8)}.${x.date.slice(5, 7)}: ${x.from} → ${x.to}`).join("; ")})` : "");
   function monthWorkbook(m) {
     const wb = xlsx.utils.book_new();
     const dayHead = m.days.map((d) => `${+d.slice(8)} ${WD[parseKey(d).getUTCDay()]}`);
@@ -313,7 +363,7 @@ function createStaffAttendance({ Group, Student, TgSub, getTodayKey, getBishkekM
       ...m.teachers.map((r, i) => {
         const byDate = Object.fromEntries(r.days.map((d) => [d.date, d]));
         const x = r.totals;
-        return [i + 1, r.fio, ...m.days.map((d) => cellT(byDate[d])), x.lessonDays, x.attended, x.absent, x.excused, x.late, x.lateMin, x.early, x.earlyMin, hm(x.minutes)];
+        return [i + 1, fioCell(r), ...m.days.map((d) => cellT(byDate[d])), x.lessonDays, x.attended, x.absent, x.excused, x.late, x.lateMin, x.early, x.earlyMin, hm(x.minutes)];
       }),
     ];
     const ws1 = xlsx.utils.aoa_to_sheet(t);
@@ -328,7 +378,7 @@ function createStaffAttendance({ Group, Student, TgSub, getTodayKey, getBishkekM
       ...rows.map((r, i) => {
         const byDate = Object.fromEntries(r.days.map((d) => [d.date, d]));
         const x = r.totals;
-        return [i + 1, r.fio, ...m.days.map((d) => cellM(byDate[d])), x.workdays, x.present, x.absent, x.excused, hm(x.minutes)];
+        return [i + 1, fioCell(r), ...m.days.map((d) => cellM(byDate[d])), x.workdays, x.present, x.absent, x.excused, hm(x.minutes)];
       }),
     ];
     for (const [title, sheet, rows] of [["мастеров", "Мастера", m.masters], ["администрации", "Администрация", m.admins || []]]) {
@@ -368,13 +418,15 @@ function createStaffAttendance({ Group, Student, TgSub, getTodayKey, getBishkekM
     if (!d.scheduleLoaded) return { sent: 0 };
     const late = d.teachers.filter((t) => t.late), absent = d.teachers.filter((t) => t.status === "absent"), early = d.teachers.filter((t) => t.early);
     const mAbsent = d.masters.filter((m) => m.status === "absent");
+    const aAbsent = (d.admins || []).filter((m) => m.status === "absent");
     const withLessons = d.teachers.filter((t) => t.lessons.length).length;
     let text = `📋 Сотрудники за ${date}\nПреподавателей с уроками: ${withLessons}, пришли: ${d.teachers.filter((t) => t.status === "ok" || t.status === "late").length}`;
     if (absent.length) text += `\n\n🔴 Не пришли:\n` + absent.map((t) => `• ${t.fio} (уроки ${t.first}–${t.last})`).join("\n");
     if (late.length) text += `\n\n🟠 Опоздали:\n` + late.map((t) => `• ${t.fio} — ${t.late} мин (урок ${t.first}, вход ${t.in})`).join("\n");
     if (early.length) text += `\n\n🟡 Ушли раньше:\n` + early.map((t) => `• ${t.fio} — на ${t.early} мин (конец ${t.last}, выход ${t.out})`).join("\n");
     if (mAbsent.length) text += `\n\n🔧 Мастера, которых не было:\n` + mAbsent.map((m) => `• ${m.fio}`).join("\n");
-    if (!absent.length && !late.length && !early.length && !mAbsent.length) text += "\n\n✅ Без нарушений";
+    if (aAbsent.length) text += `\n\n🏢 Администрация, кого не было:\n` + aAbsent.map((m) => `• ${m.fio}`).join("\n");
+    if (!absent.length && !late.length && !early.length && !mAbsent.length && !aAbsent.length) text += "\n\n✅ Без нарушений";
     const admins = await TgSub.find({ role: "admin" }).lean();
     for (let i = 0; i < text.length; i += 3900) for (const a of admins) await bot.sendMessage(a.chatId, text.slice(i, i + 3900)).catch(() => null);
     return { sent: admins.length };
@@ -392,8 +444,105 @@ function createStaffAttendance({ Group, Student, TgSub, getTodayKey, getBishkekM
     console.log("👩‍🏫 Контроль преподавателей: уведомления админу об опозданиях, итог дня в 18:30");
   }
 
+  /* ---------- состав и переводы между категориями ---------- */
+  // Группа категории: «Преподаватели», «Мастера», «Администрация» (создаётся при первом переводе)
+  async function groupOfKind(kind) {
+    const named = await Group.findOne({ kind, name: KIND_LABEL[kind] }).lean();
+    if (named) return named;
+    const any = await Group.findOne({ kind }).lean();
+    if (any) return any;
+    return Group.findOneAndUpdate({ name: KIND_LABEL[kind] }, { $set: { kind }, $setOnInsert: { shiftStart: "08:00" } }, { upsert: true, returnDocument: "after" });
+  }
+
+  async function staffPerson(id) {
+    if (!mongoose.isValidObjectId(String(id || ""))) throw httpErr(404, "Сотрудник не найден");
+    const p = await Student.findById(id).lean();
+    if (!p) throw httpErr(404, "Сотрудник не найден");
+    const g = p.group ? await Group.findById(p.group).lean() : null;
+    if (!g || !STAFF_KINDS.includes(g.kind)) throw httpErr(400, "Это не преподаватель, мастер или сотрудник администрации");
+    return { p, g };
+  }
+
+  // Перевод: человек переходит в группу новой категории. История посещаемости (skudDaily, attendance)
+  // хранится у самого человека и не теряется; запись на терминалах (ФИО + ИНН, номер) не меняется.
+  async function transferStaff(id, { to, date, note, by } = {}) {
+    const { p, g } = await staffPerson(id);
+    if (!STAFF_KINDS.includes(to)) throw httpErr(400, "Выберите категорию: преподаватели, мастера или администрация");
+    if (g.kind === to) throw httpErr(400, `Сотрудник уже в категории «${KIND_LABEL[to]}»`);
+    const today = getTodayKey();
+    const d = date ? String(date) : today;
+    if (!isValidKey(d)) throw httpErr(400, "Неверная дата перевода");
+    if (d > today) throw httpErr(400, "Дата перевода — сегодня или раньше");
+    if (d < addDays(today, -92)) throw httpErr(400, "Перевод задним числом — не больше чем на 3 месяца");
+    const last = await StaffTransfer.findOne({ student: p._id }).sort({ date: -1, createdAt: -1 }).lean();
+    if (last && last.date > d) throw httpErr(400, `Прошлый перевод был ${last.date}, новый не может быть раньше`);
+    const target = await groupOfKind(to);
+    await Student.updateOne({ _id: p._id }, { $set: { group: target._id } });
+    await AbsenceReason.updateMany({ student: p._id }, { $set: { group: target._id } });
+    const rec = await StaffTransfer.create({ student: p._id, fio: p.fio, from: g.kind, to, date: d, note: String(note || "").trim().slice(0, 200), by: by || "" });
+    return { id: String(rec._id), fio: p.fio, from: KIND_LABEL[g.kind], to: KIND_LABEL[to], date: d };
+  }
+
+  // Отменить можно только последний перевод человека, пока он ещё в той категории, куда его перевели
+  async function undoTransfer(transferId) {
+    if (!mongoose.isValidObjectId(String(transferId || ""))) throw httpErr(404, "Перевод не найден");
+    const t = await StaffTransfer.findById(transferId).lean();
+    if (!t) throw httpErr(404, "Перевод не найден");
+    const last = await StaffTransfer.findOne({ student: t.student }).sort({ date: -1, createdAt: -1 }).lean();
+    if (!last || String(last._id) !== String(t._id)) throw httpErr(400, "Отменить можно только последний перевод сотрудника");
+    const { p, g } = await staffPerson(t.student);
+    if (g.kind !== t.to) throw httpErr(400, "Сотрудник уже не в той категории, куда его переводили");
+    const back = await groupOfKind(t.from);
+    await Student.updateOne({ _id: p._id }, { $set: { group: back._id } });
+    await AbsenceReason.updateMany({ student: p._id }, { $set: { group: back._id } });
+    await StaffTransfer.deleteOne({ _id: t._id });
+    return { fio: p.fio, from: KIND_LABEL[t.to], to: KIND_LABEL[t.from] };
+  }
+
+  async function setPosition(id, position) {
+    const { p } = await staffPerson(id);
+    const v = String(position ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+    await Student.updateOne({ _id: p._id }, v ? { $set: { position: v } } : { $unset: { position: 1 } });
+    return { fio: p.fio, position: v };
+  }
+
+  // Состав по категориям: должность, номер, с какой даты в категории и отметка за сегодня
+  async function roster() {
+    const S = await loadStaff();
+    const today = getTodayKey();
+    const d = await day(today);
+    const todayBy = new Map([...d.teachers, ...d.masters, ...d.admins].map((x) => [x.id, x]));
+    const counts = Object.fromEntries(STAFF_KINDS.map((k) => [k, 0]));
+    const people = S.all.map((p) => {
+      const kind = S.kindNow(p);
+      counts[kind]++;
+      const last = (S.moves.get(String(p._id)) || [])[0];
+      const td = todayBy.get(String(p._id));
+      return {
+        id: String(p._id), fio: p.fio, kind, label: KIND_LABEL[kind], position: p.position || "", lyceumId: p.lyceumId || "",
+        since: last ? last.date : null, prev: last ? KIND_LABEL[last.from] : null,
+        today: td ? { status: td.status, in: td.in || "", out: td.out || "" } : null,
+      };
+    });
+    return { today, counts, people, kinds: STAFF_KINDS.map((k) => ({ kind: k, label: KIND_LABEL[k] })) };
+  }
+
+  async function transfers(limit = 50) {
+    const ts = await StaffTransfer.find().sort({ createdAt: -1, _id: -1 }).limit(limit).lean();
+    const lastOf = new Map();
+    for (const t of await StaffTransfer.find({ student: { $in: ts.map((t) => t.student) } }).sort({ date: -1, createdAt: -1 }).lean()) {
+      if (!lastOf.has(String(t.student))) lastOf.set(String(t.student), String(t._id));
+    }
+    return ts.map((t) => ({
+      id: String(t._id), staffId: String(t.student), fio: t.fio, date: t.date, from: KIND_LABEL[t.from] || t.from, to: KIND_LABEL[t.to] || t.to,
+      note: t.note || "", by: t.by || "", at: t.createdAt, canUndo: lastOf.get(String(t.student)) === String(t._id),
+    }));
+  }
+
   /* ---------- маршруты ---------- */
-  function registerRoutes(app, { requireAdmin, requireAuth, safeEq, contentDisposition }) {
+  function registerRoutes(app, { requireAdmin, requireAuth, safeEq, contentDisposition, audit }) {
+    const log = (req, ...a) => (audit ? Promise.resolve(audit(req, ...a)).catch(() => {}) : null);
+    const actor = (req) => req.auth?.username || req.session?.username || "администратор";
     const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8e6, files: 10 } });
     const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => res.status(e.status || 400).json({ error: e.message }));
 
@@ -444,6 +593,26 @@ function createStaffAttendance({ Group, Student, TgSub, getTodayKey, getBishkekM
       res.json({ ok: true });
     }));
 
+    app.get("/api/admin/staff/roster", requireAdmin, wrap(async (_req, res) => res.json(await roster())));
+    app.get("/api/admin/staff/transfers", requireAdmin, wrap(async (req, res) => {
+      res.json(await transfers(Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200)));
+    }));
+    app.post("/api/admin/staff/:id/transfer", requireAdmin, wrap(async (req, res) => {
+      const r = await transferStaff(req.params.id, { to: String(req.body?.to || ""), date: req.body?.date || undefined, note: req.body?.note, by: actor(req) });
+      await log(req, "staff_transfer", r.fio, `${r.from} → ${r.to} с ${r.date}`);
+      res.json({ ok: true, ...r });
+    }));
+    app.delete("/api/admin/staff/transfers/:id", requireAdmin, wrap(async (req, res) => {
+      const r = await undoTransfer(req.params.id);
+      await log(req, "staff_transfer_undo", r.fio, `${r.from} → ${r.to} (отмена перевода)`);
+      res.json({ ok: true, ...r });
+    }));
+    app.post("/api/admin/staff/:id/position", requireAdmin, wrap(async (req, res) => {
+      const r = await setPosition(req.params.id, req.body?.position);
+      await log(req, "staff_position", r.fio, r.position || "должность убрана");
+      res.json({ ok: true, ...r });
+    }));
+
     app.get("/api/admin/staff/day", requireAdmin, wrap(async (req, res) => {
       const date = isValidKey(req.query.date) ? req.query.date : getTodayKey();
       res.json(await day(date));
@@ -458,7 +627,7 @@ function createStaffAttendance({ Group, Student, TgSub, getTodayKey, getBishkekM
     }));
   }
 
-  return { importSchedule, parseReportWorkbook, day, month, monthWorkbook, alertsTick, eveningSummary, schedule, registerRoutes };
+  return { importSchedule, parseReportWorkbook, day, month, monthWorkbook, alertsTick, eveningSummary, schedule, registerRoutes, transferStaff, undoTransfer, setPosition, roster, transfers };
 }
 
-module.exports = { createStaffAttendance, nameKey, parseBell, splitStaff, StaffLesson, StaffAlias };
+module.exports = { createStaffAttendance, nameKey, parseBell, splitStaff, StaffLesson, StaffAlias, StaffTransfer, STAFF_KINDS, KIND_LABEL };
