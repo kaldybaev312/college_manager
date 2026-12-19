@@ -1,5 +1,6 @@
 // Восстановление истории: агент присылает уже сведённые по дням данные (первый/последний вход и выход).
 // Запись идемпотентна (можно запускать повторно), уведомления родителям и «опоздавшие» не отправляются.
+// Дни, исправленные администратором вручную (manual), не трогаем: агент v6 сверяет дни сам каждые 2 часа.
 module.exports = function mountHistorySync(app, { Student, AGENT_API_KEY, safeEq, normalizeINN, extractINN, normalizeFIO, extractFIO }) {
   app.post("/api/agent/history-sync", async (req, res) => {
   const { apiKey, days } = req.body || {};
@@ -25,7 +26,7 @@ module.exports = function mountHistorySync(app, { Student, AGENT_API_KEY, safeEq
     cache.set(rawName, st);
     return st;
   };
-  let ok = 0, fail = 0;
+  let ok = 0, fail = 0, kept = 0;
   const unknown = new Set();
   for (const e of days.slice(0, 500)) {
     try {
@@ -36,6 +37,7 @@ module.exports = function mountHistorySync(app, { Student, AGENT_API_KEY, safeEq
       if (!student) { unknown.add(rawName); fail++; continue; }
       const full = await Student.findById(student._id).select("skudDaily attendance").lean();
       const row = (full?.skudDaily || []).find((d) => d.date === dateKey);
+      if (row?.manual) { kept++; ok++; continue; } // ручная правка администратора главнее данных терминала
       const inN = Math.max(0, Number(e.inCount) || 0), outN = Math.max(0, Number(e.outCount) || 0);
       const merged = {
         date: dateKey,
@@ -64,6 +66,6 @@ module.exports = function mountHistorySync(app, { Student, AGENT_API_KEY, safeEq
       fail++;
     }
   }
-  res.json({ success: true, okCount: ok, failCount: fail, unknown: [...unknown].slice(0, 20) });
+  res.json({ success: true, okCount: ok, failCount: fail, manualKept: kept, unknown: [...unknown].slice(0, 20) });
 });
 };
