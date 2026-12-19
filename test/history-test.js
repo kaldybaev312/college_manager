@@ -95,6 +95,15 @@ const t = async (n, f) => { try { await f(); passed++; console.log("  ✓", n); 
     assert.equal(r.data.okCount, 1); assert.equal(r.data.failCount, 1);
     assert.equal((await api(null, "POST", "/api/agent/history-sync", { apiKey: "bad", days: [] })).status, 403);
   });
+  await t("день с ручной правкой администратора не перезаписывается", async () => {
+    const D3 = "2026-10-14";
+    await Student.updateOne({ _id: bek._id }, { $push: { skudDaily: { date: D3, inCount: 0, outCount: 0, present: false, manual: true, manualBy: "boss" } } });
+    const r = await api(null, "POST", "/api/agent/history-sync", { apiKey: KEY, days: [{ rawName: "Бекова Бека Бековна", date: D3, firstIn: `${D3}T08:00:00+06:00`, lastIn: `${D3}T08:00:00+06:00`, inCount: 1 }] });
+    assert.equal(r.data.okCount, 1); assert.equal(r.data.manualKept, 1);
+    const d = await dayOf(bek, D3);
+    assert.equal(d.present, false); assert.equal(d.inCount, 0); assert.equal(d.firstIn, undefined);
+    assert.equal((await Student.findById(bek._id).lean()).attendance.find((x) => x.date === D3), undefined);
+  });
   console.log(`\nИтог: ${passed} прошло, ${failed} упало`);
   srv.close();
   process.exit(failed ? 1 : 0);
